@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>iron´s neon city</title>
+<meta name="claude:search" content="iron´s neon city ist ein Open-World-Autospiel im Browser, auch zu mehreren spielbar: Man fährt mit einem Auto durch eine sonnige 3D-Stadt, driftet mit der Handbremse, steigt aus und betritt Läden wie Fitnessstudio, Disco, Tankstelle, Kiosk und Bank. Passanten laufen auf den Bürgersteigen, Verkehr fährt durch die Straßen. Ein Sandbox-Fahrspiel im Stil von Open-World-Krimispielen, gebaut mit Three.js und realistischeren Fassaden, Autos und Passanten. Der Besitzer hat ein Chef-Panel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Russo+One&family=Barlow+Semi+Condensed:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--pink:#ff3d8b;--teal:#19e3c6;--sun:#ffb347;--ink:#fff;--panel:rgba(12,10,28,.72)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#120c24;color:var(--ink);font:16px/1.4 "Barlow Semi Condensed",system-ui,sans-serif}
+canvas#c{display:block;position:fixed;inset:0;width:100%;height:100%}
+.hud{position:fixed;inset:0;pointer-events:none;user-select:none}
+.panel{background:var(--panel);border-radius:10px;padding:10px 12px;backdrop-filter:blur(4px)}
+#stats{position:absolute;left:12px;top:12px;width:230px}
+#stats .money{font:24px "Russo One",sans-serif;color:#7dffb0}
+#stats .bank{font-size:14px;opacity:.85;margin-bottom:6px}
+.bar{display:grid;grid-template-columns:70px 1fr 34px;align-items:center;gap:6px;font-size:13px;margin-top:3px}
+.bar i{display:block;height:7px;border-radius:4px;background:rgba(255,255,255,.15);overflow:hidden}
+.bar b{display:block;height:100%;border-radius:4px}
+#mapwrap{position:absolute;right:12px;top:12px;padding:6px}
+#map{display:block;width:190px;height:190px;border-radius:8px}
+#place{font:13px "Russo One";text-align:center;margin-top:4px;color:var(--sun)}
+#speedo{position:absolute;right:16px;bottom:16px;width:200px;text-align:right}
+#speedo .v{font:46px/1 "Russo One";color:var(--ink)}
+#speedo .u{font-size:14px;opacity:.7}
+#speedo .fuel{margin-top:6px}
+#drift{font:18px "Russo One";color:var(--pink);height:22px}
+#prompt{position:absolute;left:50%;bottom:90px;transform:translateX(-50%);font:18px "Barlow Semi Condensed";font-weight:700;padding:8px 16px;display:none;white-space:nowrap}
+#prompt kbd,#help kbd,.start kbd{font:13px "Russo One";background:var(--pink);color:#fff;border-radius:5px;padding:1px 7px;margin-right:6px}
+#toasts{position:absolute;left:50%;top:14px;transform:translateX(-50%);display:grid;gap:6px;justify-items:center}
+#toasts div{background:var(--panel);border-left:4px solid var(--teal);padding:7px 14px;border-radius:6px;font-weight:700;animation:t 3.2s forwards}
+@keyframes t{0%{opacity:0;transform:translateY(-8px)}8%,85%{opacity:1;transform:none}100%{opacity:0}}
+#mission{position:absolute;left:12px;top:200px;width:230px;display:none;border-left:4px solid var(--sun)}
+#menu{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,92vw);pointer-events:auto;display:none;padding:18px}
+#menu h2{font:26px "Russo One";margin:0 0 2px}
+#menu p{margin:0 0 12px;opacity:.8}
+#menu button{display:flex;justify-content:space-between;width:100%;min-height:44px;margin:5px 0;padding:8px 12px;border:0;border-radius:8px;background:rgba(255,255,255,.08);color:#fff;font:17px "Barlow Semi Condensed";font-weight:700;cursor:pointer;text-align:left}
+#menu button:hover,#menu button:focus-visible{background:var(--pink);outline:none}
+#menu button span{opacity:.8}
+#progress{position:absolute;left:50%;bottom:140px;transform:translateX(-50%);width:300px;display:none;text-align:center}
+#progress i{display:block;height:10px;background:rgba(255,255,255,.15);border-radius:5px;margin-top:6px;overflow:hidden}
+#progress b{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--pink),var(--sun))}
+#help{position:absolute;left:12px;bottom:12px;font-size:14px;line-height:1.8}
+#fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .25s}
+.start{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(180deg,#1b0f3a 0%,#6b1f6e 48%,#ff6b5a 72%,#ffb347 100%);z-index:5;padding:20px}
+.start .card{max-width:640px;text-align:center}
+.start h1{font:clamp(52px,11vw,104px)/.95 "Russo One";margin:0;color:#fff;text-shadow:0 0 24px var(--pink),0 6px 0 #2a0b3d}
+.start .tag{font-size:20px;margin:10px 0 22px;color:#ffe9c7}
+.start .keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:6px 22px;text-align:left;background:rgba(18,8,40,.55);padding:16px 18px;border-radius:12px;font-size:16px}
+.start button{margin-top:22px;font:24px "Russo One";padding:14px 44px;border:0;border-radius:40px;background:var(--pink);color:#fff;cursor:pointer;box-shadow:0 8px 0 #8d1a4c;min-height:44px}
+.start button:disabled{opacity:.5;cursor:wait}
+.start button:focus-visible{outline:3px solid #fff}
+.start small{display:block;margin-top:14px;opacity:.8;font-size:13px}
+#loadbar{height:6px;background:rgba(255,255,255,.2);border-radius:3px;margin-top:16px;overflow:hidden}
+#loadbar b{display:block;height:100%;width:0;background:#fff;transition:width .2s}
+#frost{position:absolute;inset:0;opacity:0;transition:opacity .6s;box-shadow:inset 0 0 140px 40px rgba(170,225,255,.85);background:radial-gradient(ellipse at center,rgba(255,255,255,0) 55%,rgba(190,235,255,.35))}
+#evbanner{position:absolute;left:50%;top:64px;transform:translateX(-50%);font:18px "Russo One";letter-spacing:.02em}
+#evbanner.ev-gold{color:#ffcf33;border:2px solid #ffcf33}#evbanner.ev-neon{color:#ff2d95;border:2px solid #19e3ff;text-shadow:0 0 10px #ff2d95}
+.aslab{display:grid;gap:4px;font-size:14px}#aSkin{min-height:40px;font:16px "Barlow Semi Condensed";border-radius:8px;border:0;padding:6px;background:#2a2342;color:#fff}
+#touch{position:absolute;inset:0;pointer-events:none}
+#joy{position:absolute;left:24px;bottom:24px;width:160px;height:160px;border-radius:50%;background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.35);pointer-events:auto;touch-action:none}
+#knob{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:rgba(255,61,139,.85)}
+#tbtns{position:absolute;right:16px;bottom:150px;display:grid;grid-template-columns:repeat(3,72px);gap:10px;pointer-events:auto}
+#tbtns button{height:72px;border-radius:50%;border:2px solid rgba(255,255,255,.4);background:rgba(12,10,28,.6);color:#fff;font:700 14px/1.1 "Barlow Semi Condensed";touch-action:none;-webkit-user-select:none;user-select:none}
+#tbtns button.big{background:rgba(255,61,139,.7)}#tbtns button.acc{background:rgba(25,227,198,.55)}
+#tbtns button.on{background:#ff3d8b}
+body.touch #help{display:none}body.touch #speedo{bottom:auto;top:250px}
+canvas#c{touch-action:none}
+.ainv{display:grid;gap:6px;margin-bottom:10px;font-size:14px}#aLink{min-height:40px;font:15px "Barlow Semi Condensed";border-radius:8px;border:0;padding:6px 8px;background:#2a2342;color:#fff}
+.nick{display:block;margin-top:16px;font-size:17px}.nick input{display:block;margin:6px auto 0;width:min(320px,90%);min-height:44px;font:18px "Barlow Semi Condensed";text-align:center;border-radius:10px;border:0;padding:8px}
+#online{font-size:12px;text-align:center;opacity:.9;max-width:190px;pointer-events:auto;cursor:pointer;text-decoration:underline dotted}
+#dbg{font-size:11px;max-width:190px;margin-top:4px;line-height:1.35;word-break:break-word}
+#adminBtn{position:absolute;left:50%;top:12px;transform:translateX(-50%);pointer-events:auto;font:15px "Russo One";background:#ffb347;color:#1a1030;border:0;border-radius:22px;padding:10px 18px;min-height:44px;cursor:pointer}
+#frozen{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);font:28px "Russo One";color:#8ecae6;border:2px solid #8ecae6}
+#admin{position:absolute;right:12px;top:250px;width:min(430px,94vw);max-height:calc(100vh - 270px);overflow:auto;pointer-events:auto;border:2px solid #ffb347}
+#admin h2{font:20px "Russo One";margin:0;color:#ffb347}
+#admin p{margin:4px 0 8px;font-size:14px;opacity:.85}
+.ahead{display:flex;justify-content:space-between;align-items:center}
+#admin button{min-height:40px;border:0;border-radius:8px;background:rgba(255,255,255,.1);color:#fff;font:600 15px "Barlow Semi Condensed";padding:6px 10px;cursor:pointer}
+#admin button:hover,#admin button:focus-visible{background:#ff3d8b;outline:none}
+#admin button.warn{background:#7a1f2b}
+.aglob{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}.aglob .aslab{grid-column:1/-1}
+.arow{display:grid;grid-template-columns:1fr repeat(4,auto);gap:5px;align-items:center;padding:6px 0;border-top:1px solid rgba(255,255,255,.12)}
+.anm{display:grid}.anm small{opacity:.7}
+@media(max-width:700px){#stats{width:180px}#map{width:120px;height:120px}#help{display:none}#mission{top:180px;width:180px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hud" id="hud" style="display:none">
+  <div id="stats" class="panel">
+    <div class="money" id="cash">0 €</div>
+    <div class="bank" id="bank">Konto: 0 €</div>
+    <div id="bars"></div>
+  </div>
+  <div id="mapwrap" class="panel"><canvas id="map" width="380" height="380"></canvas><div id="place">Straße</div><div id="online" role="button" tabindex="0" title="Antippen für Details">Einzelspieler</div><div id="dbg" style="display:none"></div></div>
+  <div id="mission" class="panel"></div>
+  <div id="speedo" class="panel"><div id="drift"></div><span class="v" id="kmh">0</span> <span class="u">km/h</span>
+    <div class="bar fuel"><span>Tank</span><i><b id="fuelb" style="background:#ffb347"></b></i><span id="fuelt">0 L</span></div></div>
+  <div id="prompt" class="panel"></div>
+  <div id="toasts"></div>
+  <div id="menu" class="panel" role="dialog"></div>
+  <div id="progress" class="panel"><span id="progt"></span><i><b id="progb"></b></i></div>
+  <div id="help" class="panel"></div>
+  <div id="touch" style="display:none">
+    <div id="joy"><div id="knob"></div></div>
+    <div id="tbtns">
+      <button data-hold=" " class="big">Drift<br>Sprung</button>
+      <button data-hold="shift">Sprint</button>
+      <button data-tap="f">Ein/<br>Aus</button>
+      <button data-tap="e" class="acc">Benutzen</button>
+      <button data-tap="k">Skins</button>
+      <button data-tap="c">Kamera</button>
+    </div>
+  </div>
+  <button id="adminBtn" style="display:none">Chef-Panel (P)</button>
+  <div id="frost"></div>
+  <div id="frozen" class="panel" style="display:none">Eingefroren vom Chef</div>
+  <div id="evbanner" class="panel" style="display:none"></div>
+  <div id="admin" class="panel" style="display:none" role="dialog" aria-label="Chef-Panel">
+    <div class="ahead"><h2>Chef-Panel</h2><button id="aClose" aria-label="Schließen">✕</button></div>
+    <p id="aStatus"></p>
+    <div id="aInvite" class="ainv" style="display:none"><span>Einladungslink für Mitspieler:</span><input id="aLink" readonly><button id="aCopy">Link kopieren</button></div>
+    <div class="aglob"><button id="aFreeze">Alle einfrieren</button><button id="aFly">Fliegen an (G)</button><button id="aCash">Mir 1.000 € geben</button><button id="aJailGo">Zum Bannraum gehen</button><button id="aGold">Gold-Event starten</button><button id="aNeon">Neon-Event starten</button><label class="aslab">Skin für alle <select id="aSkin"><option value="">Jeder wählt selbst</option><option value="normal">Normal</option><option value="gold">Gold</option><option value="neon">Neon</option><option value="polizei">Polizei</option><option value="anzug">Anzug</option><option value="sportler">Sportler</option><option value="astronaut">Astronaut</option></select></label><button id="aUnkick">Gekickte wieder reinlassen</button></div>
+    <div id="adminList"></div>
+  </div>
+</div>
+<div id="kicked" class="start" style="display:none"><div class="card"><h1 style="font-size:56px">Rausgeworfen</h1><div class="tag">Der Chef hat dich aus dem Spiel geworfen.</div></div></div>
+<div id="fade"></div>
+<div class="start" id="start">
+  <div class="card">
+    <h1>iron´s<br>neon city</h1>
+    <div class="tag">Eine Stadt, ein Auto, kein Limit. Fahr, drifte, steig aus und erkunde die Läden.</div>
+    <div class="keys">
+      <div><kbd>W</kbd><kbd>S</kbd> Gas / Bremse &amp; rückwärts</div>
+      <div><kbd>A</kbd><kbd>D</kbd> Lenken / drehen</div>
+      <div><kbd>Leertaste</kbd> Handbremse &amp; Drift</div>
+      <div><kbd>F</kbd> Ein- / Aussteigen</div>
+      <div><kbd>E</kbd> Laden betreten, benutzen</div>
+      <div><kbd>Shift</kbd> Sprinten · <kbd>M</kbd> Ton</div>
+      <div><kbd>K</kbd> Skins kaufen &amp; wählen</div>
+    </div>
+    <label class="nick">Dein Name <input id="nick" maxlength="20" autocomplete="off" placeholder="z. B. Normann"></label>
+    <div id="loadbar"><b></b></div>
+    <button id="play" disabled>Lädt …</button>
+    <small>Mehrspieler für eingeladene Mitspieler · Bäume &amp; Brunnen: Kenney (kenney.nl) · Pfeiltasten gehen auch</small>
+  </div>
+</div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
