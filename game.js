@@ -935,7 +935,7 @@ async function initPeerNet() {
 }
 function nickName() { let n = ''; try { n = localStorage.getItem('inc-nick') || ''; } catch (e) { } const inp = $('nick'); if (inp && inp.value.trim()) n = inp.value.trim().slice(0, 20); try { localStorage.setItem('inc-nick', n); } catch (e) { } return n || 'Spieler'; }
 function peerRoom(peer, isHost, hostId) {
-  const L = { peers: new Map(), on: {}, peerFns: [], connFns: [], ok: false, me: peer.id, conns: new Map(), host: null, mine: {} };
+  const L = { banned: new Set(), peers: new Map(), on: {}, peerFns: [], connFns: [], ok: false, me: peer.id, conns: new Map(), host: null, mine: {} };
   const P = (id, pres, me) => ({ peer: id, by: null, isMe: !!me, sameTab: !!me, kind: 'viewer', guest: false, presence: pres || {} });
   const snap = () => [P(L.me, L.mine, true), ...[...L.peers].map(([id, pr]) => P(id, pr))];
   const fire = (joined = [], left = []) => { const ps = snap(); L.peerFns.forEach(f => f({ peers: ps, joined, left, updated: [] })); };
@@ -946,7 +946,8 @@ function peerRoom(peer, isHost, hostId) {
   if (isHost) {
     peer.on('connection', conn => {
       conn.on('open', () => { L.conns.set(conn.peer, conn); L.peers.set(conn.peer, {}); conn.send({ t: 'hello', peers: [[L.me, L.mine], ...[...L.peers].filter(([id]) => id !== conn.peer)] }); bcast({ t: 'join', id: conn.peer }, conn.peer); fire([P(conn.peer)]); });
-      conn.on('data', m => { if (okObj(m) && m.t === 'pres' && okObj(m.p) && JSON.stringify(m.p).length < 4096) { L.peers.set(conn.peer, m.p); bcast({ t: 'pres', id: conn.peer, p: m.p }, conn.peer); fire(); } });
+      conn.on('data', m => { if (okObj(m) && m.t === 'pres' && okObj(m.p) && typeof m.p.nick === 'string' && L.banned.has(m.p.nick)) { conn.send({ t: 'ev', topic: 'admin.state', data: { kick: [conn.peer] }, from: L.me }); setTimeout(() => conn.close(), 800); return; }
+        if (okObj(m) && m.t === 'pres' && okObj(m.p) && JSON.stringify(m.p).length < 4096) { L.peers.set(conn.peer, m.p); bcast({ t: 'pres', id: conn.peer, p: m.p }, conn.peer); fire(); } });
       const gone = () => { if (!L.conns.delete(conn.peer)) return; L.peers.delete(conn.peer); bcast({ t: 'leave', id: conn.peer }); fire([], [P(conn.peer)]); };
       conn.on('close', gone); conn.on('error', gone);
     });
@@ -971,7 +972,8 @@ function peerRoom(peer, isHost, hostId) {
     onPeers(fn) { L.peerFns.push(fn); setTimeout(() => fn({ peers: snap(), joined: snap(), left: [], updated: [] })); return () => { }; },
     onConnection(fn) { L.connFns.push(fn); setTimeout(() => fn(L.ok)); return () => { }; },
     peers: snap, connected: () => L.ok,
-    kick(id) { const c = L.conns.get(id); if (c) setTimeout(() => c.close(), 1500); },
+    kick(id) { const pr = L.peers.get(id); if (pr && typeof pr.nick === 'string') L.banned.add(pr.nick); const c = L.conns.get(id); if (c) setTimeout(() => c.close(), 1500); },
+    unban() { L.banned.clear(); },
   };
 }
 function inviteLink() { return location.href.split('#')[0] + '#spiel-' + net.code; }
@@ -1088,19 +1090,23 @@ let adminOpen = false;
 function toggleAdmin() { adminOpen = !adminOpen; $('admin').style.display = adminOpen ? 'block' : 'none'; if (adminOpen) renderAdmin(); }
 function adminTp(k) { const me = player; const p = me.mode === 'car' ? cars[playerCarIdx].pos : me.pos; net.room?.emit('admin.tp', { to: k, x: Math.round(p.x * 100) / 100, y: 0, z: Math.round(p.z * 100) / 100, loc: me.loc }).catch(e => toast('Teleport ging nicht: ' + e.code)); toast('Spieler wird zu dir geholt …'); }
 function adminMoney(k, a) { net.room?.emit('admin.money', { to: k, amount: a }).then(() => toast(`${fmt(a)} verschickt`)).catch(e => toast('Ging nicht: ' + e.code)); }
-function adminJail(k) { const j = net.state.jail; const i = j.indexOf(k); if (i >= 0) j.splice(i, 1); else j.push(k); broadcastState(); renderAdmin(); }
+function adminJail(k) { const j = net.state.jail; const i = j.indexOf(k); if (i >= 0) j.splice(i, 1); else j.push(k); broadcastState(); renderAdmin(); toast(i >= 0 ? 'Spieler freigelassen' : 'Spieler in den Bannraum gesperrt', '#ffb347'); }
 function adminKick(k) { if (!net.state.kick.includes(k)) net.state.kick.push(k); broadcastState(); net.room?.kick?.(k); renderAdmin(); toast('Spieler wurde rausgeschmissen.'); }
+let adminSig = '';
 function renderAdmin() {
-  const el = $('adminList'); el.textContent = '';
+  const el = $('adminList');
   $('aFreeze').textContent = net.state.frozen ? 'Alle auftauen' : 'Alle einfrieren';
   $('aFly').textContent = player.fly ? 'Fliegen aus (G)' : 'Fliegen an (G)';
   $('aGold').textContent = net.state.event === 'gold' ? 'Gold-Event beenden' : 'Gold-Event starten';
   $('aNeon').textContent = net.state.event === 'neon' ? 'Neon-Event beenden' : 'Neon-Event starten';
-  $('aSkin').value = net.state.skin || '';
+  if (document.activeElement !== $('aSkin')) $('aSkin').value = net.state.skin || '';
   $('aUnkick').style.display = net.state.kick.length ? 'block' : 'none';
-  $('aInvite').style.display = net.peerMode && net.code ? 'grid' : 'none'; if (net.code) $('aLink').value = inviteLink();
+  $('aInvite').style.display = net.peerMode && net.code ? 'grid' : 'none'; if (net.code && $('aLink').value !== inviteLink()) $('aLink').value = inviteLink();
   $('aStatus').textContent = net.peerMode ? (net.remotes.size ? `${net.remotes.size} Mitspieler online` : 'Schick den Einladungslink an deine Freunde.') : !net.room ? 'Mehrspieler nicht verbunden: Mitspieler müssen eingeladen und bei Claude angemeldet sein.' : net.remotes.size ? `${net.remotes.size} Mitspieler online` : 'Noch keine Mitspieler online.';
   const locName = l => ({ out: 'Straße', gym: 'Gym', disco: 'Disco', kiosk: 'Kiosk', bank: 'Bank', tanke: 'Tanke', jail: 'Bannraum' })[l] || '?';
+  // rebuild the player rows only when something visible changed, so clicks are never lost
+  const sig = [...net.remotes.values()].map(r => [r.by || r.peer, r.name, r.pres.s?.l, r.pres.s?.m, net.state.jail.includes(r.by || r.peer)].join('|')).join(';');
+  if (sig === adminSig) return; adminSig = sig; el.textContent = '';
   for (const r of net.remotes.values()) {
     const k = r.by || r.peer; const row = document.createElement('div'); row.className = 'arow';
     const nm = document.createElement('div'); nm.className = 'anm'; const b = document.createElement('b'); b.textContent = r.name || 'Spieler'; const sm = document.createElement('small'); sm.textContent = locName(r.pres.s?.l) + (r.pres.s?.m === 'car' ? ' · fährt' : ''); nm.append(b, sm);
@@ -1133,7 +1139,7 @@ $('aSkin').onchange = e => { const v = e.target.value; net.state.skin = SKINS[v]
 $('aCopy').onclick = () => { navigator.clipboard?.writeText(inviteLink()).then(() => toast('Einladungslink kopiert!'), () => { $('aLink').select(); toast('Link markiert: jetzt kopieren'); }); };
 $('aCash').onclick = () => { stats.cash += 1000; updateHUD(); toast('+1.000 € für den Chef', '#7dffb0'); };
 $('aJailGo').onclick = () => { if (player.loc === 'jail') return; leaveCar(); player.fly = false; const back = player.loc; fade(() => { if (back === 'out') player.outsidePos = { pos: player.pos.clone(), yaw: player.yaw }; applyLocation('jail'); player.pos.copy(rooms.jail.spawn); player.y = 0; player.yaw = Math.PI; camYaw = player.yaw; }); };
-$('aUnkick').onclick = () => { net.state.kick = []; broadcastState(); renderAdmin(); toast('Kick-Liste geleert, alle dürfen wieder rein.'); };
+$('aUnkick').onclick = () => { net.room?.unban?.(); net.state.kick = []; broadcastState(); renderAdmin(); toast('Kick-Liste geleert, alle dürfen wieder rein.'); };
 
 // ---------------------------------------------------------------- input
 addEventListener('keydown', e => {
