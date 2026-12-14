@@ -929,7 +929,7 @@ async function initPeerNet() {
   });
   peer.on('open', id => {
     const room = peerRoom(peer, !join, 'inc-' + code); wireRoom(room);
-    if (net.admin) { if (!net.adminTimer) net.adminTimer = setInterval(broadcastState, 3000); toast('Dein Spiel läuft. Einladungslink und Chef-Befehle: Chef-Panel (P) mit deinem Code.', '#ffb347'); }
+    if (net.admin) { if (!net.adminTimer) net.adminTimer = setInterval(broadcastState, 3000); toast('Dein Spiel läuft. Einladungslink und Admin-Code findest du im Chef-Panel (P).', '#ffb347'); }
     updateNetUI();
   });
 }
@@ -947,10 +947,10 @@ function peerRoom(peer, isHost, hostId) {
     peer.on('connection', conn => {
       conn.on('open', () => { L.conns.set(conn.peer, conn); L.peers.set(conn.peer, {}); conn.send({ t: 'hello', peers: [[L.me, L.mine], ...[...L.peers].filter(([id]) => id !== conn.peer)] }); bcast({ t: 'join', id: conn.peer }, conn.peer); fire([P(conn.peer)]); });
       conn.on('data', m => { if (okObj(m) && m.t === 'pres' && okObj(m.p) && typeof m.p.nick === 'string' && L.banned.has(m.p.nick)) { conn.send({ t: 'ev', topic: 'admin.state', data: { kick: [conn.peer] }, from: L.me }); setTimeout(() => conn.close(), 800); return; }
+        if (okObj(m) && m.t === 'auth') { const ok = !!net.hostCode && m.code === net.hostCode; if (ok) L.admins.add(conn.peer); conn.send({ t: ok ? 'authok' : 'authno' }); return; }
         if (okObj(m) && L.admins.has(conn.peer)) {
-          if (m.t === 'emit' && typeof m.topic === 'string' && m.topic.startsWith('admin.')) { bcast({ t: 'ev', topic: m.topic, data: m.data, from: L.me }, conn.peer); deliver(m.topic, m.data, conn.peer); return; }
-          if (m.t === 'kick' && typeof m.id === 'string' && m.id !== L.me) { api.kick(m.id); return; }
-          if (m.t === 'unban') { api.unban(); return; }
+          if (m.t === 'emit' && typeof m.topic === 'string' && m.topic.startsWith('admin.')) { if (m.topic === 'admin.state' && okObj(m.data)) m.data = { ...m.data, kick: net.state.kick }; // code-admins cannot kick
+            bcast({ t: 'ev', topic: m.topic, data: m.data, from: L.me }, conn.peer); deliver(m.topic, m.data, conn.peer); return; }
         }
         if (okObj(m) && m.t === 'pres' && okObj(m.p) && JSON.stringify(m.p).length < 4096) { L.peers.set(conn.peer, m.p); bcast({ t: 'pres', id: conn.peer, p: m.p }, conn.peer); fire(); } });
       const gone = () => { if (!L.conns.delete(conn.peer)) return; L.peers.delete(conn.peer); bcast({ t: 'leave', id: conn.peer }); fire([], [P(conn.peer)]); };
@@ -980,20 +980,40 @@ function peerRoom(peer, isHost, hostId) {
     onConnection(fn) { L.connFns.push(fn); setTimeout(() => fn(L.ok)); return () => { }; },
     peers: snap, connected: () => L.ok,
     kick(id) { if (!isHost) { if (L.isAdmin && L.host?.open) L.host.send({ t: 'kick', id }); return; } const pr = L.peers.get(id); if (pr && typeof pr.nick === 'string') L.banned.add(pr.nick); const c = L.conns.get(id); if (c) setTimeout(() => c.close(), 1500); },
+    revokeAdmins() { L.admins.clear(); },
     unban() { if (!isHost) { if (L.isAdmin && L.host?.open) L.host.send({ t: 'unban' }); return; } L.banned.clear(); },
   };
   return api;
 }
-// ---- Chef-Code (digits 1 to 9): only the Chef needs it, to open the Chef-Panel. Asked once per page load.
-const ADMIN_CODE = '123456789';
-let codeOpen = false, codeBuf = '';
-function codePad(open) { codeOpen = open; codeBuf = ''; $('cpDots').textContent = '\u00a0'; $('cpSub').textContent = 'Chef-Panel: Tippe den Code mit den Zahlen 1 bis 9'; $('codePad').style.display = open ? 'grid' : 'none'; }
-function codeKey(d) { if (codeBuf.length < 12) codeBuf += d; $('cpDots').textContent = '•'.repeat(codeBuf.length) || '\u00a0'; }
-function codeDel() { codeBuf = codeBuf.slice(0, -1); $('cpDots').textContent = '•'.repeat(codeBuf.length) || '\u00a0'; }
-function submitAdminCode(c) {
-  if (c !== ADMIN_CODE) { $('cpSub').textContent = 'Falscher Code, nochmal versuchen'; codeBuf = ''; $('cpDots').textContent = '\u00a0'; return; }
-  net.unlocked = true; codePad(false); toast('Code richtig: Chef-Panel ist offen.', '#ffb347'); if (!adminOpen) toggleAdmin();
+// ---- Admin-Code (digits 1 to 9): the Chef creates it in the Chef-Panel; a player who enters it gets the Admin-Panel (without kick). The host checks it.
+try { net.hostCode = localStorage.getItem('inc-admin-set') || ''; } catch (e) { net.hostCode = ''; }
+let codeOpen = false, codeBuf = '', codeBusy = false, codeMode = 'enter';
+function codePad(open, mode = 'enter') {
+  codeOpen = open; codeMode = mode; codeBuf = ''; $('cpDots').textContent = '\u00a0';
+  $('cpTitle').textContent = mode === 'set' ? 'Admin-Code erstellen' : 'Admin-Code';
+  $('cpSub').textContent = mode === 'set' ? 'Tippe 4 bis 9 Zahlen für deine Spieler' : 'Tippe den Code vom Chef (Zahlen 1 bis 9)';
+  $('codePad').style.display = open ? 'grid' : 'none';
 }
+function codeKey(d) { if (codeBuf.length < 9) codeBuf += d; $('cpDots').textContent = (codeMode === 'set' ? codeBuf : '•'.repeat(codeBuf.length)) || '\u00a0'; }
+function codeDel() { codeBuf = codeBuf.slice(0, -1); $('cpDots').textContent = (codeMode === 'set' ? codeBuf : '•'.repeat(codeBuf.length)) || '\u00a0'; }
+const codeWrong = t => { $('cpSub').textContent = t; codeBuf = ''; $('cpDots').textContent = '\u00a0'; };
+async function submitAdminCode(c) {
+  if (codeBusy) return;
+  if (codeMode === 'set') {
+    if (!/^[1-9]{4,9}$/.test(c)) return codeWrong('Bitte 4 bis 9 Zahlen eintippen');
+    net.hostCode = c; try { localStorage.setItem('inc-admin-set', c); } catch (e) { }
+    codePad(false); adminSig = ''; renderAdmin(); return toast(`Admin-Code ist jetzt ${c}. Gib ihn deinen Spielern.`, '#ffb347');
+  }
+  if (net.admin) return codePad(false);
+  if (!net.peerMode || !net.room?.auth) { codePad(false); return toast('Admin-Code geht nur im Mehrspieler über den Einladungslink.'); }
+  codeBusy = true; $('cpSub').textContent = 'Prüfe Code …'; const ok = await net.room.auth(c); codeBusy = false;
+  if (ok === null) return codeWrong('Der Chef antwortet nicht, nochmal versuchen');
+  if (!ok) return codeWrong('Falscher Code, nochmal versuchen');
+  net.admin = true; net.coAdmin = true; if (net.jailed) releaseFromJail(); if (net.state.jail.some(isMe)) { net.state.jail = net.state.jail.filter(k => !isMe(k)); broadcastState(); }
+  codePad(false); updateNetUI(); toast('Code richtig: Du bist jetzt Admin!', '#ffb347'); if (!adminOpen) toggleAdmin();
+}
+$('aCodeSet').onclick = () => codePad(true, 'set');
+$('aCodeDel').onclick = () => { net.hostCode = ''; try { localStorage.removeItem('inc-admin-set'); } catch (e) { } net.room?.revokeAdmins?.(); adminSig = ''; renderAdmin(); toast('Admin-Code gelöscht. Spieler mit Code sind keine Admins mehr.'); };
 $('cpClose').onclick = () => codePad(false); $('cpDel').onclick = codeDel; $('cpOk').onclick = () => submitAdminCode(codeBuf);
 document.querySelectorAll('#codePad [data-d]').forEach(b => b.onclick = () => codeKey(b.dataset.d));
 function inviteLink() { return location.href.split('#')[0] + '#spiel-' + net.code; }
@@ -1070,6 +1090,7 @@ function applyAdminState(d) {
   const wasFrozen = net.state.frozen, oldSkin = net.state.skin; net.state = st; setEvent(st.event, st.es);
   if (!net.admin && st.skin !== oldSkin) toast(st.skin ? `Der Chef hat allen den Skin „${SKIN_NAMES[st.skin]}“ gegeben` : 'Ihr könnt eure Skins wieder selbst wählen');
   if (!net.admin && st.frozen !== wasFrozen) toast(st.frozen ? 'Der Chef hat alle eingefroren!' : 'Ihr seid wieder aufgetaut.', '#8ecae6');
+  if (net.coAdmin && st.kick.some(isMe) && !net.kicked) { kickMe(); return; }
   if (net.admin) { if (adminOpen) renderAdmin(); updateNetUI(); return; }
   const j = st.jail.some(isMe);
   if (j && !net.jailed) sendToJail(); else if (!j && net.jailed) releaseFromJail();
@@ -1107,11 +1128,11 @@ function toggleFly() {
 }
 // --- admin panel
 let adminOpen = false;
-function toggleAdmin() { if (!net.admin) return; if (!adminOpen && !net.unlocked) return codePad(true); adminOpen = !adminOpen; $('admin').style.display = adminOpen ? 'block' : 'none'; if (adminOpen) renderAdmin(); }
+function toggleAdmin() { if (!adminOpen && !net.admin) return codePad(true); adminOpen = !adminOpen; $('admin').style.display = adminOpen ? 'block' : 'none'; if (adminOpen) renderAdmin(); }
 function adminTp(k) { const me = player; const p = me.mode === 'car' ? cars[playerCarIdx].pos : me.pos; net.room?.emit('admin.tp', { to: k, x: Math.round(p.x * 100) / 100, y: 0, z: Math.round(p.z * 100) / 100, loc: me.loc }).catch(e => toast('Teleport ging nicht: ' + e.code)); toast('Spieler wird zu dir geholt …'); }
 function adminMoney(k, a) { net.room?.emit('admin.money', { to: k, amount: a }).then(() => toast(`${fmt(a)} verschickt`)).catch(e => toast('Ging nicht: ' + e.code)); }
 function adminJail(k) { const j = net.state.jail; const i = j.indexOf(k); if (i >= 0) j.splice(i, 1); else j.push(k); broadcastState(); renderAdmin(); toast(i >= 0 ? 'Spieler freigelassen' : 'Spieler in den Bannraum gesperrt', '#ffb347'); }
-function adminKick(k) { if (!net.state.kick.includes(k)) net.state.kick.push(k); broadcastState(); net.room?.kick?.(k); renderAdmin(); toast('Spieler wurde rausgeschmissen.'); }
+function adminKick(k) { if (net.coAdmin) return; if (!net.state.kick.includes(k)) net.state.kick.push(k); broadcastState(); net.room?.kick?.(k); renderAdmin(); toast('Spieler wurde rausgeschmissen.'); }
 let adminSig = '';
 function renderAdmin() {
   const el = $('adminList');
@@ -1120,7 +1141,10 @@ function renderAdmin() {
   $('aGold').textContent = net.state.event === 'gold' ? 'Gold-Event beenden' : 'Gold-Event starten';
   $('aNeon').textContent = net.state.event === 'neon' ? 'Neon-Event beenden' : 'Neon-Event starten';
   if (document.activeElement !== $('aSkin')) $('aSkin').value = net.state.skin || '';
-  $('aUnkick').style.display = net.state.kick.length ? 'block' : 'none';
+  $('aUnkick').style.display = net.state.kick.length && !net.coAdmin ? 'block' : 'none';
+  $('aCodeBox').style.display = net.peerMode && !net.coAdmin ? 'grid' : 'none';
+  $('aCodeTxt').textContent = net.hostCode ? `Admin-Code für Spieler: ${net.hostCode}` : 'Noch kein Admin-Code erstellt';
+  $('aCodeDel').style.display = net.hostCode ? 'block' : 'none';
   $('aInvite').style.display = net.peerMode && net.code ? 'grid' : 'none'; if (net.code && $('aLink').value !== inviteLink()) $('aLink').value = inviteLink();
   $('aStatus').textContent = net.peerMode ? (net.remotes.size ? `${net.remotes.size} Mitspieler online` : 'Schick den Einladungslink an deine Freunde.') : !net.room ? 'Mehrspieler nicht verbunden: Mitspieler müssen eingeladen und bei Claude angemeldet sein.' : net.remotes.size ? `${net.remotes.size} Mitspieler online` : 'Noch keine Mitspieler online.';
   const locName = l => ({ out: 'Straße', gym: 'Gym', disco: 'Disco', kiosk: 'Kiosk', bank: 'Bank', tanke: 'Tanke', jail: 'Bannraum' })[l] || '?';
@@ -1131,7 +1155,7 @@ function renderAdmin() {
     const k = r.by || r.peer; const row = document.createElement('div'); row.className = 'arow';
     const nm = document.createElement('div'); nm.className = 'anm'; const b = document.createElement('b'); b.textContent = r.name || 'Spieler'; const sm = document.createElement('small'); sm.textContent = locName(r.pres.s?.l) + (r.pres.s?.m === 'car' ? ' · fährt' : ''); nm.append(b, sm);
     const mk = (t, fn, cls) => { const bt = document.createElement('button'); bt.textContent = t; if (cls) bt.className = cls; bt.onclick = fn; return bt; };
-    row.append(nm, mk('+500 €', () => adminMoney(k, 500)), mk('Zu mir', () => adminTp(k)), mk(net.state.jail.includes(k) ? 'Freilassen' : 'Bannraum', () => adminJail(k)), mk('Kicken', () => adminKick(k), 'warn'));
+    row.append(nm, mk('+500 €', () => adminMoney(k, 500)), mk('Zu mir', () => adminTp(k)), mk(net.state.jail.includes(k) ? 'Freilassen' : 'Bannraum', () => adminJail(k)), ...(net.coAdmin ? [] : [mk('Kicken', () => adminKick(k), 'warn')]));
     el.append(row);
   }
 }
@@ -1146,8 +1170,8 @@ function renderDbg() {
 $('online').onclick = () => { dbgOpen = !dbgOpen; $('dbg').style.display = dbgOpen ? 'block' : 'none'; if (dbgOpen) renderDbg(); };
 setInterval(() => { if (dbgOpen) renderDbg(); }, 1000);
 function updateNetUI() {
-  $('online').textContent = (net.room && net.connected ? `Mehrspieler: ${net.online} online` + (net.allPeers > net.online ? ` (${net.allPeers} verbunden)` : '') : net.status || 'Einzelspieler') + (net.presErr ? ' · Sendefehler: ' + net.presErr : '') + (net.meName ? ` · Du: ${net.meName}` : '') + (net.admin ? ' · Chef' : '');
-  $('adminBtn').style.display = net.admin && started ? 'block' : 'none';
+  $('online').textContent = (net.room && net.connected ? `Mehrspieler: ${net.online} online` + (net.allPeers > net.online ? ` (${net.allPeers} verbunden)` : '') : net.status || 'Einzelspieler') + (net.presErr ? ' · Sendefehler: ' + net.presErr : '') + (net.meName ? ` · Du: ${net.meName}` : '') + (net.admin ? ' · Admin' : '');
+  $('adminBtn').style.display = started && !net.kicked ? 'block' : 'none';
   $('frozen').style.display = frozenMe() ? 'block' : 'none';
 }
 $('adminBtn').onclick = toggleAdmin; $('aClose').onclick = toggleAdmin;
@@ -1171,8 +1195,8 @@ addEventListener('keydown', e => {
   if (menuOpen) { if (/^[1-9]$/.test(k)) choose(+k - 1); else if (k === 'escape' || k === 'e' || k === 'backspace') closeMenu(); return; }
   if (e.repeat) return;
   if (k === 'f' && !action) toggleCar();
-  if (k === 'p' && !action && net.admin) toggleAdmin();
-  if (k === 'g' && net.admin && net.unlocked) toggleFly();
+  if (k === 'p' && !action) toggleAdmin();
+  if (k === 'g' && net.admin) toggleFly();
   if (k === 'k' && !action && !net.jailed) skinMenu();
   if (k === 'e' && !action && currentInteract) currentInteract.fn();
   if (k === 'm') { audio.muted = !audio.muted; toast(audio.muted ? 'Ton aus' : 'Ton an'); }
