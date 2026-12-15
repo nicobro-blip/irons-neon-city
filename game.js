@@ -28,7 +28,7 @@ const CAR_ROT = 0, CHAR_ROT = 0, BLD_ROT = 0;
 // graphics quality: low (fast), mid, ultra. Chosen on the start screen or with the ⚙ button.
 const QUAL = { low: { name: 'Niedrig', pr: 1, sh: 1024, post: false, ao: false, photo: false, rain: 1500, pl: 0 }, mid: { name: 'Mittel', pr: 1.25, sh: 2048, post: true, ao: false, photo: true, rain: 4000, pl: 2 }, ultra: { name: 'Ultra', pr: 2, sh: 4096, post: true, ao: true, photo: true, rain: 9000, pl: 4 } };
 let qName = 'mid'; try { qName = localStorage.getItem('inc-quality') || 'mid'; } catch (e) { } if (!QUAL[qName]) qName = 'mid';
-const Q = QUAL[qName];
+const Q = { ...QUAL[qName] }; if (window.claude) Q.photo = false; // the claude.ai copy ships without the photo textures and the sports car
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: !Q.post, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, Q.pr));
 renderer.shadowMap.enabled = true;
