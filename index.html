@@ -84,7 +84,7 @@ canvas#c{touch-action:none}
 #admin button.warn{background:#7a1f2b}
 .acode{display:grid;grid-template-columns:1fr auto auto;gap:6px;align-items:center;margin-bottom:10px;padding:8px;border:1px solid #ffb347;border-radius:10px;color:#ffb347;font-weight:700}
 .aglob{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}.aglob .aslab{grid-column:1/-1}
-.arow{display:grid;grid-template-columns:1fr repeat(4,auto);gap:5px;align-items:center;padding:6px 0;border-top:1px solid rgba(255,255,255,.12)}
+.arow{display:grid;grid-template-columns:1fr repeat(5,auto);gap:5px;align-items:center;padding:6px 0;border-top:1px solid rgba(255,255,255,.12)}
 .anm{display:grid}.anm small{opacity:.7}
 @media(max-width:700px){#stats{width:180px}#map{width:120px;height:120px}#help{display:none}#mission{top:180px;width:180px}}
 #codePad{position:fixed;inset:0;z-index:60;display:none;place-items:center;background:rgba(8,4,20,.75)}
@@ -134,7 +134,7 @@ canvas#c{touch-action:none}
     <p id="aStatus"></p>
     <div id="aInvite" class="ainv" style="display:none"><span>Einladungslink für Mitspieler:</span><input id="aLink" readonly><button id="aCopy">Link kopieren</button></div>
     <div class="acode" id="aCodeBox"><span id="aCodeTxt"></span><button id="aCodeSet">Code erstellen</button><button id="aCodeDel" class="warn">Code löschen</button></div>
-    <div class="aglob"><button id="aFreeze">Alle einfrieren</button><button id="aFly">Fliegen an (G)</button><button id="aCash">Mir 1.000 € geben</button><button id="aJailGo">Zum Bannraum gehen</button><button id="aGold">Gold-Event starten</button><button id="aNeon">Neon-Event starten</button><label class="aslab">Skin für alle <select id="aSkin"><option value="">Jeder wählt selbst</option><option value="normal">Normal</option><option value="gold">Gold</option><option value="neon">Neon</option><option value="polizei">Polizei</option><option value="anzug">Anzug</option><option value="sportler">Sportler</option><option value="astronaut">Astronaut</option></select></label><button id="aUnkick">Gekickte wieder reinlassen</button></div>
+    <div class="aglob"><button id="aFreeze">Alle einfrieren</button><button id="aFly">Fliegen an (G)</button><button id="aCash">Mir 1.000 € geben</button><button id="aJailGo">Zum Bannraum gehen</button><button id="aGold">Gold-Event starten</button><button id="aNeon">Neon-Event starten</button><button id="aWinter">Winter-Event starten</button><button id="aAuto">Auto-Events alle 5 Min: AUS</button><button id="aNpc">Admin an NPC geben (Test)</button><label class="aslab">Skin für alle <select id="aSkin"><option value="">Jeder wählt selbst</option><option value="normal">Normal</option><option value="gold">Gold</option><option value="neon">Neon</option><option value="polizei">Polizei</option><option value="anzug">Anzug</option><option value="sportler">Sportler</option><option value="astronaut">Astronaut</option></select></label><button id="aUnkick">Gekickte wieder reinlassen</button></div>
     <div id="adminList"></div>
   </div>
 </div>

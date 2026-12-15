@@ -244,7 +244,7 @@ function pushOut(pos, r, loc) { // circle vs AABBs, returns collision normal or 
   return hit;
 }
 const inBlock = (x, z) => { if (Math.abs(x) > EXT || Math.abs(z) > EXT) return false; const lx = ((x % S) + S) % S, lz = ((z % S) + S) % S; return lx > RW && lx < S - RW && lz > RW && lz < S - RW; };
-const groundY = (x, z, loc) => loc === 'out' && inBlock(x, z) ? 0.15 : 0;
+const groundY = (x, z, loc) => loc !== 'out' ? 0 : inBlock(x, z) ? 0.15 : waterAt(x, z) ? (isWinter() ? WATER_Y + .05 : WATER_Y - 1.3) : 0;
 
 // ---------------------------------------------------------------- shops
 const SHOPS = [
@@ -261,15 +261,15 @@ const shopDoors = {};
 // ---------------------------------------------------------------- world build
 const world = new THREE.Group(); scene.add(world);
 function buildWorld() {
-  const grass = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshStandardMaterial({ map: grassTex, bumpMap: grassTex, bumpScale: 2, roughness: 1 }));
-  grass.rotation.x = -Math.PI / 2; grass.position.y = -0.12; grass.receiveShadow = true; world.add(grass);
+  const grass = new THREE.Mesh(new THREE.PlaneGeometry(1200 + SHORE, 2400), new THREE.MeshStandardMaterial({ map: grassTex, bumpMap: grassTex, bumpScale: 2, roughness: 1 }));
+  grass.rotation.x = -Math.PI / 2; grass.position.set((SHORE - 1200) / 2, -0.12, 0); regGround(grass.material, snowTex); grass.receiveShadow = true; world.add(grass);
   const A = 2 * (EXT + RW);
   const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(A, A), new THREE.MeshStandardMaterial({ map: asphaltTex, bumpMap: asphaltTex, bumpScale: 1.2, roughness: .92 }));
-  asphalt.rotation.x = -Math.PI / 2; asphalt.receiveShadow = true; world.add(asphalt);
+  asphalt.rotation.x = -Math.PI / 2; asphalt.receiveShadow = true; world.add(asphalt); regGround(asphalt.material, slushTex);
   asphaltTex.repeat.set(A / 14, A / 14);
   // blocks (raised sidewalks)
   const swMat = new THREE.MeshStandardMaterial({ map: sidewalkTex, bumpMap: sidewalkTex, bumpScale: 1.5, roughness: .88 });
-  sidewalkTex.repeat.set(12, 12);
+  sidewalkTex.repeat.set(12, 12); regGround(swMat, snowTex);
   const blockGeo = new THREE.BoxGeometry(S - 2 * RW, 0.15, S - 2 * RW);
   for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
     const cx = i * S + S / 2, cz = j * S + S / 2;
@@ -277,7 +277,7 @@ function buildWorld() {
     const isPark = PARKS.some(p => p[0] === i && p[1] === j);
     const isGas = i === GAS_BLOCK[0] && j === GAS_BLOCK[1];
     const top = new THREE.Mesh(new THREE.PlaneGeometry(42, 42), new THREE.MeshStandardMaterial({ map: isPark ? parkTex : plazaTex, bumpMap: isPark ? parkTex : plazaTex, bumpScale: 1.5, roughness: 1 }));
-    top.rotation.x = -Math.PI / 2; top.position.set(cx, 0.152, cz); top.receiveShadow = true; world.add(top);
+    regGround(top.material, snowTex); top.rotation.x = -Math.PI / 2; top.position.set(cx, 0.152, cz); top.receiveShadow = true; world.add(top);
     if (isGas) buildGasStation(i, j);
     else if (isPark) buildPark(cx, cz);
     else buildBlock(i, j);
@@ -500,6 +500,7 @@ function buildPalms() {
     const p = makePalm(7 + rnd() * 3); p.position.set(x, .15, z); world.add(p); addBoxC('out', x, z, .35, .35);
   }
   for (let k = -EXT - 20; k <= EXT + 20; k += 18) for (const [x, z] of [[k, -EXT - 16], [k, EXT + 16], [-EXT - 16, k], [EXT + 16, k]]) {
+    if (x === EXT + 16 && Math.abs(z) < 16) continue; // keep the road to the bridge free
     const p = makePalm(8 + rnd() * 4); p.position.set(x + (rnd() - .5) * 4, 0, z + (rnd() - .5) * 4); world.add(p);
   }
 }
@@ -630,6 +631,120 @@ function shelves(r, x, z, rot, len) {
   for (let lv = 0; lv < 3; lv++) for (let k = -len / 2 + .3; k < len / 2 - .2; k += .32) box(.26, .35, .25, mat(pick(cols)), k, .55 + lv * .62, .42, g);
   const hx = Math.abs(Math.cos(rot)) > .5 ? len / 2 : .5, hz = Math.abs(Math.cos(rot)) > .5 ? .5 : len / 2;
   addBoxC(r.id, r.base.x + x, r.base.z + z, hx, hz);
+}
+
+// ---------------------------------------------------------------- sea, bridge, island villa, winter
+const SHORE = 262, WATER_Y = -2.4, BR_END = 652, ISL = { x0: 652, x1: 812, z0: -80, z1: 80 }, VILLA = new V3(748, 0, 0);
+const onBridge = (x, z) => x >= SHORE - 1 && x <= BR_END + 1 && Math.abs(z) < 9.2;
+const onIsland = (x, z) => x >= ISL.x0 && x <= ISL.x1 && z >= ISL.z0 && z <= ISL.z1;
+const isWinter = () => curEvent === 'winter';
+function waterAt(x, z) { return x > SHORE && !onBridge(x, z) && !onIsland(x, z); }
+const groundMats = []; // ground materials that get snow in the winter event
+const regGround = (m, w) => { const t = w.clone(); if (m.map) t.repeat.copy(m.map.repeat); t.needsUpdate = true; groundMats.push({ m, map: m.map, bump: m.bumpMap || null, w: t }); };
+function normalTex(size, waves) { // procedural water normal map (tileable sum of waves)
+  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d'); const img = g.createImageData(size, size);
+  const hgt = (x, y) => { let v = 0; for (const [a, b, amp, ph] of waves) v += amp * Math.sin((a * x + b * y) * 2 * Math.PI / size + ph); return v; };
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const dx = hgt(x + 1, y) - hgt(x - 1, y), dy = hgt(x, y + 1) - hgt(x, y - 1); const nx = -dx, ny = -dy, nz = 1, l = Math.hypot(nx, ny, nz); const i = (y * size + x) * 4;
+    img.data[i] = (nx / l * .5 + .5) * 255; img.data[i + 1] = (ny / l * .5 + .5) * 255; img.data[i + 2] = (nz / l * .5 + .5) * 255; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+const snowTex = canvasTex(256, 256, (g, w, h) => { noiseFill(g, w, h, '#eef3f9', 6, 2500); specks(g, w, h, 500, ['#d6e2ef', '#ffffff', '#c9d6e6'], 1, 3); }, [1, 1]);
+const slushTex = canvasTex(512, 512, (g, w, h) => { noiseFill(g, w, h, '#d9e0e8', 8, 5000); specks(g, w, h, 900, ['#c3ccd6', '#f4f7fb', '#aeb8c4'], 1, 3); }, [1, 1]);
+let water, waterN, snow, ripple;
+function buildSea() {
+  const sea = new THREE.Group(); scene.add(sea);
+  // road from the city edge to the shore
+  const rl = SHORE - (EXT + RW); const road = new THREE.Mesh(new THREE.PlaneGeometry(rl, 2 * RW), new THREE.MeshStandardMaterial({ map: asphaltTex.clone(), roughness: .92 }));
+  road.material.map.repeat.set(rl / 14, 1); road.material.map.needsUpdate = true; road.rotation.x = -Math.PI / 2; road.position.set(EXT + RW + rl / 2, .004, 0); road.receiveShadow = true; sea.add(road); regGround(road.material, slushTex);
+  // promenade + quay wall along the shore
+  const prom = new THREE.Mesh(new THREE.PlaneGeometry(16, 2400), new THREE.MeshStandardMaterial({ map: plazaTex.clone(), roughness: 1 })); prom.material.map.repeat.set(1.5, 220); prom.material.map.needsUpdate = true;
+  prom.rotation.x = -Math.PI / 2; prom.position.set(SHORE - 8, .006, 0); prom.receiveShadow = true; sea.add(prom); regGround(prom.material, snowTex);
+  const stone = mat('#8f8a80', { roughness: .95 });
+  box(1.2, 10, 2400, stone, SHORE + .6, -5, 0, sea);
+  for (let z = -300; z <= 300; z += 16) if (Math.abs(z) > 14) { cyl(.06, .06, 1.1, mat('#cfd6dc', { metalness: .8, roughness: .3 }), SHORE - .3, .55, z, sea, 6); }
+  // the sea: deep blue, glossy, reflecting the sky, two scrolling wave layers
+  waterN = normalTex(256, [[1, 2, 1.2, 0], [3, -1, .8, 1], [-2, 3, .6, 2], [5, 4, .35, .5], [-6, 2, .3, 3], [9, -7, .18, 1.2]]);
+  waterN.repeat.set(90, 160);
+  const wm = new THREE.MeshPhysicalMaterial({ color: '#0d4f6b', roughness: .06, metalness: 0, normalMap: waterN, normalScale: new THREE.Vector2(.55, .55), clearcoat: 1, clearcoatRoughness: .08, envMapIntensity: 1.25, transparent: true, opacity: .93 });
+  water = new THREE.Mesh(new THREE.PlaneGeometry(1500, 2400), wm); water.rotation.x = -Math.PI / 2; water.position.set(SHORE + 750, WATER_Y, 0); water.receiveShadow = true; sea.add(water);
+  const bed = new THREE.Mesh(new THREE.PlaneGeometry(1500, 2400), mat('#3b6f73', { roughness: 1 })); bed.rotation.x = -Math.PI / 2; bed.position.set(SHORE + 750, WATER_Y - 6, 0); sea.add(bed);
+  // bridge: deck, sidewalks, railings with lamps, pillars and two suspension towers
+  const L = BR_END - SHORE, mid = (SHORE + BR_END) / 2;
+  box(L, 1.6, 18, mat('#9aa0a6', { roughness: .8 }), mid, -.8, 0, sea);
+  const deck = new THREE.Mesh(new THREE.PlaneGeometry(L, 14), new THREE.MeshStandardMaterial({ map: asphaltTex.clone(), roughness: .9 })); deck.material.map.repeat.set(L / 14, 1); deck.material.map.needsUpdate = true;
+  deck.rotation.x = -Math.PI / 2; deck.position.set(mid, .01, 0); deck.receiveShadow = true; sea.add(deck); regGround(deck.material, slushTex);
+  for (const s of [-1, 1]) {
+    box(L, .25, 2, mat('#c9c4b8'), mid, .12, s * 8, sea);
+    box(L, .12, .12, mat('#e8eef2', { metalness: .7, roughness: .3 }), mid, 1.15, s * 9, sea);
+    addBox('out', SHORE - 1, BR_END + 1, s > 0 ? 8.9 : -9.6, s > 0 ? 9.6 : -8.9);
+    for (let x = SHORE + 4; x < BR_END; x += 8) cyl(.06, .06, 1.15, mat('#e8eef2', { metalness: .7, roughness: .3 }), x, .58, s * 9, sea, 6);
+    for (let x = SHORE + 15; x < BR_END; x += 30) { cyl(.1, .12, 6, mat('#555b61', { metalness: .6 }), x, 3, s * 9.3, sea, 8); box(.5, .25, 1.4, LAMP_MAT, x, 6, s * 8.8, sea); }
+  }
+  for (let x = SHORE + 25; x < BR_END; x += 40) for (const s of [-1, 1]) cyl(1.1, 1.3, 12, mat('#8c8f93', { roughness: .9 }), x, -7.4, s * 5, sea, 12);
+  for (let x = SHORE + 6; x < BR_END - 4; x += 7) box(.2, .02, 3, mat('#f2f2f2'), x, .02, 0, sea).rotation.y = Math.PI / 2;
+  const towerM = mat('#c0392b', { roughness: .6, metalness: .2 }); const tx = [SHORE + 110, SHORE + 280];
+  for (const x of tx) { for (const s of [-1, 1]) { box(1.6, 38, 1.6, towerM, x, 17, s * 10.4, sea); addBoxC('out', x, s * 10.4, 1, 1); } box(1.6, 2, 22.4, towerM, x, 34, 0, sea); box(1.6, 1.4, 22.4, towerM, x, 22, 0, sea); }
+  const cableM = mat('#d0d4d8', { metalness: .8, roughness: .35 });
+  for (const s of [-1, 1]) {
+    const pts = []; const xa = SHORE + 10, xb = BR_END - 10;
+    const yAt = x => x < tx[0] ? 1.5 + (x - xa) / (tx[0] - xa) * 34 : x > tx[1] ? 35.5 - (x - tx[1]) / (xb - tx[1]) * 34 : 6 + Math.pow((x - (tx[0] + tx[1]) / 2) / ((tx[1] - tx[0]) / 2), 2) * 29.5;
+    for (let x = xa; x <= xb; x += 6) pts.push(new V3(x, yAt(x), s * 10.4));
+    const cab = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 120, .18, 6), cableM); sea.add(cab);
+    for (let x = xa + 6; x < xb; x += 8) { const hy = yAt(x); if (hy > 2) cyl(.04, .04, hy - 1.1, cableM, x, 1.1 + (hy - 1.1) / 2, s * 10.4, sea, 4); }
+  }
+  // island with sand beach, lawn, palms and the Chef villa
+  const iw = ISL.x1 - ISL.x0, idp = ISL.z1 - ISL.z0, icx = (ISL.x0 + ISL.x1) / 2;
+  box(iw, 10, idp, mat('#d8c59a', { roughness: 1 }), icx, -5.02, 0, sea);
+  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(iw - 24, idp - 24), new THREE.MeshStandardMaterial({ map: parkTex.clone(), roughness: 1 })); lawn.material.map.repeat.set(10, 10); lawn.material.map.needsUpdate = true;
+  lawn.rotation.x = -Math.PI / 2; lawn.position.set(icx, .01, 0); lawn.receiveShadow = true; sea.add(lawn); regGround(lawn.material, snowTex);
+  const path = new THREE.Mesh(new THREE.PlaneGeometry(VILLA.x - 14 - ISL.x0, 8), new THREE.MeshStandardMaterial({ map: plazaTex.clone(), roughness: 1 })); path.rotation.x = -Math.PI / 2; path.position.set((ISL.x0 + VILLA.x - 14) / 2, .02, 0); sea.add(path);
+  for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2; const p = makePalm(7 + rnd() * 3); p.position.set(icx + Math.cos(a) * 66, 0, Math.sin(a) * 66); if (Math.abs(p.position.z) > 10 || p.position.x > icx) sea.add(p); }
+  // villa: white modern house, glass front, gold sign
+  const vg = new THREE.Group(); vg.position.copy(VILLA); sea.add(vg);
+  const white = mat('#f4f1ea', { roughness: .6 }), glass = new THREE.MeshPhysicalMaterial({ color: '#9fc7d8', roughness: .05, metalness: .1, transparent: true, opacity: .55, envMapIntensity: 1.5 });
+  box(28, 6, 22, white, 0, 3, 0, vg); box(20, 5, 16, white, 3, 8.5, 0, vg); box(30, .5, 24, mat('#2c2c2c'), 0, 6.1, 0, vg); box(22, .5, 18, mat('#2c2c2c'), 3, 11.2, 0, vg);
+  box(.2, 4.6, 16, glass, -14.05, 2.6, 0, vg); box(.2, 3.8, 12, glass, -7.05, 8.4, 0, vg);
+  box(.3, 4, 4, mat('#1a1a1a', { metalness: .5 }), -14.1, 2, 0, vg);
+  const gold = mat('#e0b23c', { metalness: 1, roughness: .25, emissive: '#5a3c00', emissiveIntensity: .4 });
+  const sg = new THREE.Mesh(new THREE.PlaneGeometry(10, 2.5), new THREE.MeshStandardMaterial({ map: signTex('CHEF VILLA', 'Nur Chef & Admins', '#14110a', '#f1c84b', true), emissive: '#ffffff', emissiveIntensity: .35 }));
+  sg.material.emissiveMap = sg.material.map; sg.position.set(-14.4, 5, 0); sg.rotation.y = -Math.PI / 2; vg.add(sg);
+  for (const s of [-1, 1]) { cyl(.5, .5, 5.5, gold, -16, 2.75, s * 4, vg); }
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(10, 18), new THREE.MeshPhysicalMaterial({ color: '#2bb6d6', roughness: .05, normalMap: waterN, normalScale: new THREE.Vector2(.3, .3), clearcoat: 1, emissive: '#0a4a5a', emissiveIntensity: .4 }));
+  pool.rotation.x = -Math.PI / 2; pool.position.set(VILLA.x + 22, .03, 0); sea.add(pool); box(11, .3, 19, white, VILLA.x + 22, -.1, 0, sea);
+  addBoxC('out', VILLA.x, 0, 14, 11);
+  const door = new V3(VILLA.x - 16.6, 0, 0); shopDoors.villa = { pos: door, n: new V3(-1, 0, 0) };
+  interacts.push({ loc: 'out', pos: door, r: 3, label: 'Chefvilla betreten (nur Chef & Admins)', fn: () => net.admin ? enterShop('villa') : toast('Die Chefvilla ist nur für den Chef und Admins.', '#ffb347') });
+  // villa interior
+  const r = room('villa', 6, 24, 18, 5.5, new THREE.MeshPhysicalMaterial({ color: '#f2efe9', roughness: .15, clearcoat: .6 }), new THREE.MeshStandardMaterial({ color: '#ede6da', side: THREE.BackSide, roughness: .7 }), [[0, 5, 0, '#fff1d6', 60], [-7, 4.5, -4, '#ffd28a', 25], [7, 4.5, -4, '#ffd28a', 25]]);
+  rb(r, 6, .9, 2.4, mat('#1d1d1f', { roughness: .5 }), -6, .45, -5); rb(r, 2.4, .9, 2.4, mat('#1d1d1f', { roughness: .5 }), -9.6, .45, -2.8);
+  box(7, 3.4, .15, mat('#050505', { emissive: '#2a6cff', emissiveIntensity: .35 }), -6, 2.4, -8.9, r.g);
+  rb(r, 1.6, 2.4, 1.6, gold, 8, 1.2, -6); box(1, 1.4, 1, gold, 8, 3.1, -6, r.g);
+  rb(r, 6, 1.1, 1, mat('#3b2a1a', { roughness: .4 }), 6, .55, 2); for (let k = 0; k < 5; k++) box(.15, .45, .15, mat(pick(['#2d6a4f', '#9d0208', '#ffba08'])), 3.6 + k * 1.1, 1.33, 2, r.g);
+  const rug = new THREE.Mesh(new THREE.PlaneGeometry(9, 6), mat('#7a1f2b', { roughness: 1 })); rug.rotation.x = -Math.PI / 2; rug.position.set(-5, .01, -2); r.g.add(rug);
+  npcAt(r, 6, 3.4, Math.PI, 'idle', '#1d1d1f');
+  interacts.push({ loc: 'villa', pos: at(r, 6, 3.2), r: 2.4, label: 'Champagner-Bar', fn: () => openMenu('Champagner-Bar', 'Geht aufs Haus, Chef.', [['Champagner', 0, () => { stats.fun = Math.min(100, stats.fun + 15); toast('Prost! Spaß +15', '#f1c84b'); }], ['Espresso', 0, () => eat(20, 'Espresso vom Butler')]]) });
+  interacts.push({ loc: 'villa', pos: at(r, 8, -4.4), r: 2.2, label: 'Goldene Statue', fn: () => toast('Eine Statue von dir. Aus purem Gold.', '#f1c84b') });
+  interacts.push({ loc: 'villa', pos: at(r, -6, -3), r: 3, label: 'Fernsehen', fn: () => { stats.fun = Math.min(100, stats.fun + 8); toast('Du schaust Neon-News. Spaß +8'); } });
+  // falling snow (winter event), ripple ring for swimming
+  const n = 4000, sp = new Float32Array(n * 3); for (let i = 0; i < n; i++) { sp[i * 3] = (Math.random() - .5) * 120; sp[i * 3 + 1] = Math.random() * 50; sp[i * 3 + 2] = (Math.random() - .5) * 120; }
+  const sgeo = new THREE.BufferGeometry(); sgeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+  snow = new THREE.Points(sgeo, new THREE.PointsMaterial({ color: '#ffffff', size: .22, transparent: true, opacity: .9, depthWrite: false })); snow.visible = false; snow.frustumCulled = false; scene.add(snow);
+  ripple = new THREE.Mesh(new THREE.RingGeometry(.6, .85, 32), new THREE.MeshBasicMaterial({ color: '#e8f6ff', transparent: true, opacity: .5, depthWrite: false })); ripple.rotation.x = -Math.PI / 2; ripple.visible = false; scene.add(ripple);
+}
+function applyWinter(on) {
+  for (const g of groundMats) { g.m.map = on ? g.w : g.map; g.m.bumpMap = on ? null : g.bump; g.m.needsUpdate = true; }
+  if (ROOF) { ROOF.userData.map ||= ROOF.map; ROOF.map = on ? snowTex : ROOF.userData.map; ROOF.needsUpdate = true; }
+  const wm = water.material; wm.color.set(on ? '#d4ecf7' : '#0d4f6b'); wm.roughness = on ? .25 : .06; wm.opacity = on ? 1 : .93; wm.normalScale.set(on ? .08 : .55, on ? .08 : .55);
+  snow.visible = on;
+}
+function updateSea(dt) {
+  const t = performance.now() / 1000;
+  waterN.offset.set(t * .006, t * .004); sky.position.set(camera.position.x, 0, camera.position.z);
+  if (snow.visible) { const p = snow.geometry.attributes.position, a = p.array, c = camera.position; for (let i = 0; i < a.length; i += 3) { a[i + 1] -= dt * (2.2 + (i % 7) * .15); a[i] += Math.sin(t + i) * dt * .3; if (a[i + 1] < 0) a[i + 1] += 50; } p.needsUpdate = true; snow.position.set(Math.round(c.x / 4) * 4, c.y - 20, Math.round(c.z / 4) * 4); }
+  const me = player; ripple.visible = !!me.swim && me.loc === 'out';
+  if (ripple.visible) { ripple.position.set(me.pos.x, WATER_Y + .03, me.pos.z); const s = 1 + (t * 1.5 % 1) * .8; ripple.scale.set(s, s, s); ripple.material.opacity = .55 - (t * 1.5 % 1) * .4; }
 }
 
 // ---------------------------------------------------------------- characters
@@ -803,19 +918,21 @@ function setEvent(ev, seedN) {
       c.castShadow = true; scene.add(c); coins.push(c); }
     toast('GOLD-EVENT! Sammle die Goldmünzen in der Stadt: je 25 €', '#ffcf33');
   } else if (ev === 'neon') toast('NEON-EVENT! Die Stadt leuchtet die ganze Nacht.', '#ff2d95');
+  else if (ev === 'winter') toast('WINTER-EVENT! Schnee und Eis überall. Vorsicht, glatt! Das Meer ist zugefroren.', '#bfe9ff');
   else toast('Event beendet.');
-  $('evbanner').textContent = ev === 'gold' ? 'GOLD-EVENT · Münzen sammeln' : ev === 'neon' ? 'NEON-EVENT' : '';
+  $('evbanner').textContent = ev === 'gold' ? 'GOLD-EVENT · Münzen sammeln' : ev === 'neon' ? 'NEON-EVENT' : ev === 'winter' ? 'WINTER-EVENT · Glatteis' : '';
+  if (water) applyWinter(ev === 'winter');
   $('evbanner').style.display = ev ? 'block' : 'none'; $('evbanner').className = 'panel ev-' + (ev || '');
   if (player.loc === 'out') applyOutdoor();
 }
 function applyOutdoor() {
-  const U = sky.material.uniforms; const night = curEvent === 'neon', gold = curEvent === 'gold';
+  const U = sky.material.uniforms; const night = curEvent === 'neon', gold = curEvent === 'gold', wint = curEvent === 'winter';
   U.sunPosition.value.copy(gold ? new V3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 7), THREE.MathUtils.degToRad(-125)) : SUN_DIR);
-  U.turbidity.value = gold ? 10 : 5; U.rayleigh.value = gold ? 3 : 1.6; U.mieCoefficient.value = gold ? .012 : .005;
+  U.turbidity.value = gold ? 10 : wint ? 14 : 5; U.rayleigh.value = gold ? 3 : wint ? .6 : 1.6; U.mieCoefficient.value = gold ? .012 : wint ? .02 : .005;
   sky.visible = !night; scene.background = night ? new THREE.Color('#070418') : null;
-  outFog.color.set(night ? '#140a2a' : gold ? '#d9a35b' : '#c4cfd8'); outFog.near = night ? 60 : 150; outFog.far = night ? 300 : 480;
-  sun.color.set(night ? '#7f8cff' : gold ? '#ffb347' : '#ffe2c0'); sun.intensity = night ? .35 : gold ? 3.6 : SUN_I;
-  hemi.color.set(night ? '#3b2a7a' : gold ? '#ffd9a0' : '#dfe9f5'); hemi.intensity = night ? .18 : .5;
+  outFog.color.set(night ? '#140a2a' : gold ? '#d9a35b' : wint ? '#e3eaf1' : '#c4cfd8'); outFog.near = night ? 60 : wint ? 50 : 150; outFog.far = night ? 300 : wint ? 330 : 480;
+  sun.color.set(night ? '#7f8cff' : gold ? '#ffb347' : wint ? '#eef4ff' : '#ffe2c0'); sun.intensity = night ? .35 : gold ? 3.6 : wint ? 2.4 : SUN_I;
+  hemi.color.set(night ? '#3b2a7a' : gold ? '#ffd9a0' : '#dfe9f5'); hemi.intensity = night ? .18 : wint ? .8 : .5;
   scene.environmentIntensity = night ? .06 : gold ? 1 : .9;
   renderer.toneMappingExposure = night ? .75 : gold ? .7 : .62;
   FACADES.forEach(m => { m.emissive.set(night ? '#ffffff' : '#000000'); m.emissiveIntensity = night ? 1.1 : 0; });
@@ -836,7 +953,7 @@ function enterShop(id) {
   const r = rooms[id]; if (!r || net.jailed) return;
   fade(() => {
     applyLocation(id); player.pos.copy(r.spawn); player.yaw = Math.PI; camYaw = player.yaw;
-    toast(({ gym: 'Willkommen im Power Gym', disco: 'Willkommen im Neon Club', kiosk: 'Kiosk 24 – immer offen', bank: 'Stadtbank – Guten Tag!', tanke: 'TANKE-Shop' })[id]);
+    toast(({ gym: 'Willkommen im Power Gym', disco: 'Willkommen im Neon Club', kiosk: 'Kiosk 24 – immer offen', bank: 'Stadtbank – Guten Tag!', tanke: 'TANKE-Shop', villa: 'Willkommen in der Chefvilla, Chef!' })[id]);
   });
 }
 function exitShop() {
@@ -907,6 +1024,9 @@ function wireRoom(room) {
   room.onPeers(onPeers, e => { net.status = 'Raum-Fehler: ' + e.code; updateNetUI(); });
   room.on('admin.state', m => applyAdminState(m.data));
   room.on('admin.money', m => { const d = m.data; if (!d || !isMe(d.to) || net.admin) return; const a = Math.round(clamp(+d.amount || 0, 0, 100000)); if (a > 0) { stats.cash += a; toast(`Der Chef hat dir ${fmt(a)} geschenkt!`, '#7dffb0'); } });
+  room.on('admin.granted', () => { if (net.admin) return; net.admin = true; net.coAdmin = true; updateNetUI(); freezePeds(5); toast('Der Chef hat dir das Admin-Panel gegeben! Öffnen mit P oder oben am Knopf.', '#ffb347'); });
+  room.on('admin.npcfreeze', m => { if (!net.admin || net.coAdmin) freezePeds(clamp(+m.data?.s || 5, 1, 10)); });
+  room.on('admin.revoked', () => { if (!net.coAdmin) return; net.admin = false; net.coAdmin = false; if (adminOpen) toggleAdmin(); if (player.loc === 'villa') { applyLocation('out'); player.pos.copy(shopDoors.villa.pos); } player.fly = false; player.vy = 0; updateNetUI(); toast('Deine Admin-Rechte wurden entzogen. Mit dem neuen Code kommst du wieder rein.', '#ff6b6b'); codePad(true); });
   room.on('admin.tp', m => { const d = m.data; if (d && isMe(d.to)) teleportTo(d); });
 }
 // ---- outside claude.ai: direct browser-to-browser multiplayer (PeerJS). The host is the Chef.
@@ -935,7 +1055,7 @@ async function initPeerNet() {
 }
 function nickName() { let n = ''; try { n = localStorage.getItem('inc-nick') || ''; } catch (e) { } const inp = $('nick'); if (inp && inp.value.trim()) n = inp.value.trim().slice(0, 20); try { localStorage.setItem('inc-nick', n); } catch (e) { } return n || 'Spieler'; }
 function peerRoom(peer, isHost, hostId) {
-  const L = { admins: new Set(), authCb: null, isAdmin: false, banned: new Set(), peers: new Map(), on: {}, peerFns: [], connFns: [], ok: false, me: peer.id, conns: new Map(), host: null, mine: {} };
+  const L = { admins: new Set(), granted: new Set(), authCb: null, isAdmin: false, banned: new Set(), peers: new Map(), on: {}, peerFns: [], connFns: [], ok: false, me: peer.id, conns: new Map(), host: null, mine: {} };
   const P = (id, pres, me) => ({ peer: id, by: null, isMe: !!me, sameTab: !!me, kind: 'viewer', guest: false, presence: pres || {} });
   const snap = () => [P(L.me, L.mine, true), ...[...L.peers].map(([id, pr]) => P(id, pr))];
   const fire = (joined = [], left = []) => { const ps = snap(); L.peerFns.forEach(f => f({ peers: ps, joined, left, updated: [] })); };
@@ -947,7 +1067,7 @@ function peerRoom(peer, isHost, hostId) {
     peer.on('connection', conn => {
       conn.on('open', () => { L.conns.set(conn.peer, conn); L.peers.set(conn.peer, {}); conn.send({ t: 'hello', peers: [[L.me, L.mine], ...[...L.peers].filter(([id]) => id !== conn.peer)] }); bcast({ t: 'join', id: conn.peer }, conn.peer); fire([P(conn.peer)]); });
       conn.on('data', m => { if (okObj(m) && m.t === 'pres' && okObj(m.p) && typeof m.p.nick === 'string' && L.banned.has(m.p.nick)) { conn.send({ t: 'ev', topic: 'admin.state', data: { kick: [conn.peer] }, from: L.me }); setTimeout(() => conn.close(), 800); return; }
-        if (okObj(m) && m.t === 'auth') { const ok = !!net.hostCode && m.code === net.hostCode; if (ok) L.admins.add(conn.peer); conn.send({ t: ok ? 'authok' : 'authno' }); return; }
+        if (okObj(m) && m.t === 'auth') { const ok = !!net.hostCode && m.code === net.hostCode; if (ok) { L.admins.add(conn.peer); L.granted.delete(conn.peer); } conn.send({ t: ok ? 'authok' : 'authno' }); return; }
         if (okObj(m) && L.admins.has(conn.peer)) {
           if (m.t === 'emit' && typeof m.topic === 'string' && m.topic.startsWith('admin.')) { if (m.topic === 'admin.state' && okObj(m.data)) m.data = { ...m.data, kick: net.state.kick }; // code-admins cannot kick
             bcast({ t: 'ev', topic: m.topic, data: m.data, from: L.me }, conn.peer); deliver(m.topic, m.data, conn.peer); return; }
@@ -962,6 +1082,8 @@ function peerRoom(peer, isHost, hostId) {
     conn.on('open', () => { setOk(true); conn.send({ t: 'pres', p: L.mine }); });
     conn.on('data', m => {
       if (!okObj(m)) return;
+      if (m.t === 'grant') { L.isAdmin = true; deliver('admin.granted', {}, hostId); return; }
+      if (m.t === 'revoke' && m.from !== L.me) { L.isAdmin = false; deliver('admin.revoked', {}, hostId); return; }
       if (m.t === 'authok' || m.t === 'authno') { L.isAdmin = m.t === 'authok'; L.authCb?.(L.isAdmin); L.authCb = null; return; }
       if (m.t === 'hello' && Array.isArray(m.peers)) { L.peers.clear(); for (const [id, pr] of m.peers) if (typeof id === 'string') L.peers.set(id, okObj(pr) ? pr : {}); fire(m.peers.map(([id]) => P(id))); }
       else if (m.t === 'join' && typeof m.id === 'string') { L.peers.set(m.id, {}); fire([P(m.id)]); }
@@ -980,7 +1102,10 @@ function peerRoom(peer, isHost, hostId) {
     onConnection(fn) { L.connFns.push(fn); setTimeout(() => fn(L.ok)); return () => { }; },
     peers: snap, connected: () => L.ok,
     kick(id) { if (!isHost) { if (L.isAdmin && L.host?.open) L.host.send({ t: 'kick', id }); return; } const pr = L.peers.get(id); if (pr && typeof pr.nick === 'string') L.banned.add(pr.nick); const c = L.conns.get(id); if (c) setTimeout(() => c.close(), 1500); },
-    revokeAdmins() { L.admins.clear(); },
+    revokeAdmins() { for (const id of [...L.admins]) if (!L.granted.has(id)) { const c = L.conns.get(id); if (c?.open) c.send({ t: 'revoke' }); L.admins.delete(id); } },
+    grant(id) { const c = L.conns.get(id); if (!isHost || !c?.open) return false; L.admins.add(id); L.granted.add(id); c.send({ t: 'grant' }); return true; },
+    take(id) { const c = L.conns.get(id); L.admins.delete(id); L.granted.delete(id); if (c?.open) c.send({ t: 'revoke' }); },
+    isAdminPeer(id) { return L.admins.has(id); },
     unban() { if (!isHost) { if (L.isAdmin && L.host?.open) L.host.send({ t: 'unban' }); return; } L.banned.clear(); },
   };
   return api;
@@ -1001,7 +1126,7 @@ async function submitAdminCode(c) {
   if (codeBusy) return;
   if (codeMode === 'set') {
     if (!/^[1-9]{4,9}$/.test(c)) return codeWrong('Bitte 4 bis 9 Zahlen eintippen');
-    net.hostCode = c; try { localStorage.setItem('inc-admin-set', c); } catch (e) { }
+    net.hostCode = c; try { localStorage.setItem('inc-admin-set', c); } catch (e) { } net.room?.revokeAdmins?.();
     codePad(false); adminSig = ''; renderAdmin(); return toast(`Admin-Code ist jetzt ${c}. Gib ihn deinen Spielern.`, '#ffb347');
   }
   if (net.admin) return codePad(false);
@@ -1086,7 +1211,7 @@ function updateNet(dt) {
 }
 function applyAdminState(d) {
   if (!d || typeof d !== 'object') return;
-  const st = { event: ['gold', 'neon'].includes(d.event) ? d.event : null, es: Number.isFinite(+d.es) ? +d.es : 1, skin: SKINS[d.skin] ? d.skin : null, frozen: !!d.frozen, jail: Array.isArray(d.jail) ? d.jail.filter(x => typeof x === 'string') : [], kick: Array.isArray(d.kick) ? d.kick.filter(x => typeof x === 'string') : [] };
+  const st = { auto: !!d.auto, event: ['gold', 'neon', 'winter'].includes(d.event) ? d.event : null, es: Number.isFinite(+d.es) ? +d.es : 1, skin: SKINS[d.skin] ? d.skin : null, frozen: !!d.frozen, jail: Array.isArray(d.jail) ? d.jail.filter(x => typeof x === 'string') : [], kick: Array.isArray(d.kick) ? d.kick.filter(x => typeof x === 'string') : [] };
   const wasFrozen = net.state.frozen, oldSkin = net.state.skin; net.state = st; setEvent(st.event, st.es);
   if (!net.admin && st.skin !== oldSkin) toast(st.skin ? `Der Chef hat allen den Skin „${SKIN_NAMES[st.skin]}“ gegeben` : 'Ihr könnt eure Skins wieder selbst wählen');
   if (!net.admin && st.frozen !== wasFrozen) toast(st.frozen ? 'Der Chef hat alle eingefroren!' : 'Ihr seid wieder aufgetaut.', '#8ecae6');
@@ -1134,12 +1259,44 @@ function adminMoney(k, a) { net.room?.emit('admin.money', { to: k, amount: a }).
 function adminJail(k) { const j = net.state.jail; const i = j.indexOf(k); if (i >= 0) j.splice(i, 1); else j.push(k); broadcastState(); renderAdmin(); toast(i >= 0 ? 'Spieler freigelassen' : 'Spieler in den Bannraum gesperrt', '#ffb347'); }
 function adminKick(k) { if (net.coAdmin) return; if (!net.state.kick.includes(k)) net.state.kick.push(k); broadcastState(); net.room?.kick?.(k); renderAdmin(); toast('Spieler wurde rausgeschmissen.'); }
 let adminSig = '';
+function adminGrant(k) {
+  const room = net.room; if (!room?.grant) return;
+  if (room.isAdminPeer(k)) { room.take(k); toast('Admin-Panel wieder weggenommen.'); }
+  else if (room.grant(k)) { freezePeds(5); room.emit('admin.npcfreeze', { s: 5 }).catch(() => { }); toast('Admin-Panel weitergegeben! Die NPCs frieren 5 Sekunden ein.', '#ffb347'); }
+  adminSig = ''; renderAdmin();
+}
+function freezePeds(sec) { for (const p of peds) if (!p.admin) { p.frozenT = sec; p.ch.setLook(null, true); } }
+let npcAdmin = null, autoT = 0;
+function adminNpc() {
+  if (npcAdmin) { const p = npcAdmin; p.admin = false; p.ch.root.remove(p.crown); npcAdmin = null; net.state.auto = false; broadcastState(); renderAdmin(); return toast('Der NPC ist kein Admin mehr. Auto-Events aus.'); }
+  const me = player.mode === 'car' ? cars[playerCarIdx].pos : player.pos; let best = null, bd = 1e9;
+  for (const p of peds) { const d = p.ch.root.position.distanceTo(me); if (d < bd) { bd = d; best = p; } } if (!best) return;
+  best.admin = true; npcAdmin = best; best.frozenT = 0; best.ch.setLook(null, false);
+  const crown = new THREE.Group(); const gm = mat('#f1c84b', { metalness: 1, roughness: .25, emissive: '#6a4a00', emissiveIntensity: .6 });
+  cyl(.24, .24, .16, gm, 0, 0, 0, crown, 12); for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; const sp = new THREE.Mesh(new THREE.ConeGeometry(.06, .2, 6), gm); sp.position.set(Math.cos(a) * .2, .16, Math.sin(a) * .2); crown.add(sp); }
+  const tag = makeTag('Admin-NPC'); tag.position.y = .6; crown.add(tag); crown.position.y = 2.05; best.ch.root.add(crown); best.crown = crown;
+  freezePeds(5); net.room?.emit('admin.npcfreeze', { s: 5 }).catch(() => { });
+  net.state.auto = true; autoT = 0; broadcastState(); renderAdmin();
+  toast('Admin-Panel an den NPC gegeben (Test). Alle anderen NPCs frieren 5 Sekunden ein. Er startet jetzt alle 5 Minuten ein Event.', '#ffb347');
+}
+const AUTO_EVERY = 300;
+function updateAutoEvents(dt) {
+  if (!net.state.auto || !net.admin || net.coAdmin) return; // only the Chef's game runs the timer
+  autoT += dt; if (autoT < AUTO_EVERY) return; autoT = 0;
+  const pool = ['gold', 'neon', 'winter'].filter(e => e !== net.state.event); const ev = pool[Math.floor(Math.random() * pool.length)];
+  net.state.event = ev; net.state.es = Date.now() % 100000 + 1; setEvent(ev, net.state.es); broadcastState(); if (adminOpen) renderAdmin();
+  toast(npcAdmin ? 'Der Admin-NPC startet ein neues Event!' : 'Automatisches Event gestartet!', '#ffb347');
+}
 function renderAdmin() {
   const el = $('adminList');
   $('aFreeze').textContent = net.state.frozen ? 'Alle auftauen' : 'Alle einfrieren';
   $('aFly').textContent = player.fly ? 'Fliegen aus (G)' : 'Fliegen an (G)';
   $('aGold').textContent = net.state.event === 'gold' ? 'Gold-Event beenden' : 'Gold-Event starten';
   $('aNeon').textContent = net.state.event === 'neon' ? 'Neon-Event beenden' : 'Neon-Event starten';
+  $('aWinter').textContent = net.state.event === 'winter' ? 'Winter-Event beenden' : 'Winter-Event starten';
+  $('aAuto').textContent = net.state.auto ? 'Auto-Events alle 5 Min: AN' : 'Auto-Events alle 5 Min: AUS';
+  $('aNpc').textContent = npcAdmin ? 'NPC-Admin wegnehmen' : 'Admin an NPC geben (Test)';
+  $('aNpc').style.display = $('aAuto').style.display = net.coAdmin ? 'none' : 'block';
   if (document.activeElement !== $('aSkin')) $('aSkin').value = net.state.skin || '';
   $('aUnkick').style.display = net.state.kick.length && !net.coAdmin ? 'block' : 'none';
   $('aCodeBox').style.display = net.peerMode && !net.coAdmin ? 'grid' : 'none';
@@ -1149,13 +1306,13 @@ function renderAdmin() {
   $('aStatus').textContent = net.peerMode ? (net.remotes.size ? `${net.remotes.size} Mitspieler online` : 'Schick den Einladungslink an deine Freunde.') : !net.room ? 'Mehrspieler nicht verbunden: Mitspieler müssen eingeladen und bei Claude angemeldet sein.' : net.remotes.size ? `${net.remotes.size} Mitspieler online` : 'Noch keine Mitspieler online.';
   const locName = l => ({ out: 'Straße', gym: 'Gym', disco: 'Disco', kiosk: 'Kiosk', bank: 'Bank', tanke: 'Tanke', jail: 'Bannraum' })[l] || '?';
   // rebuild the player rows only when something visible changed, so clicks are never lost
-  const sig = [...net.remotes.values()].map(r => [r.by || r.peer, r.name, r.pres.s?.l, r.pres.s?.m, net.state.jail.includes(r.by || r.peer)].join('|')).join(';');
+  const sig = [...net.remotes.values()].map(r => [r.by || r.peer, r.name, r.pres.s?.l, r.pres.s?.m, net.state.jail.includes(r.by || r.peer), net.room?.isAdminPeer?.(r.peer)].join('|')).join(';');
   if (sig === adminSig) return; adminSig = sig; el.textContent = '';
   for (const r of net.remotes.values()) {
     const k = r.by || r.peer; const row = document.createElement('div'); row.className = 'arow';
     const nm = document.createElement('div'); nm.className = 'anm'; const b = document.createElement('b'); b.textContent = r.name || 'Spieler'; const sm = document.createElement('small'); sm.textContent = locName(r.pres.s?.l) + (r.pres.s?.m === 'car' ? ' · fährt' : ''); nm.append(b, sm);
     const mk = (t, fn, cls) => { const bt = document.createElement('button'); bt.textContent = t; if (cls) bt.className = cls; bt.onclick = fn; return bt; };
-    row.append(nm, mk('+500 €', () => adminMoney(k, 500)), mk('Zu mir', () => adminTp(k)), mk(net.state.jail.includes(k) ? 'Freilassen' : 'Bannraum', () => adminJail(k)), ...(net.coAdmin ? [] : [mk('Kicken', () => adminKick(k), 'warn')]));
+    row.append(nm, mk('+500 €', () => adminMoney(k, 500)), mk('Zu mir', () => adminTp(k)), mk(net.state.jail.includes(k) ? 'Freilassen' : 'Bannraum', () => adminJail(k)), ...(net.coAdmin ? [] : [mk('Kicken', () => adminKick(k), 'warn')]), ...(!net.coAdmin && net.room?.grant ? [mk(net.room.isAdminPeer(r.peer) ? 'Admin weg' : 'Admin geben', () => adminGrant(r.peer))] : []));
     el.append(row);
   }
 }
@@ -1178,6 +1335,9 @@ $('adminBtn').onclick = toggleAdmin; $('aClose').onclick = toggleAdmin;
 $('aFreeze').onclick = () => { net.state.frozen = !net.state.frozen; broadcastState(); renderAdmin(); toast(net.state.frozen ? 'Alle Spieler eingefroren' : 'Alle Spieler aufgetaut'); };
 $('aFly').onclick = toggleFly;
 $('aGold').onclick = () => { net.state.event = net.state.event === 'gold' ? null : 'gold'; net.state.es = Date.now() % 100000 + 1; setEvent(net.state.event, net.state.es); broadcastState(); renderAdmin(); };
+$('aWinter').onclick = () => { net.state.event = net.state.event === 'winter' ? null : 'winter'; setEvent(net.state.event, net.state.es); broadcastState(); renderAdmin(); };
+$('aAuto').onclick = () => { net.state.auto = !net.state.auto; autoT = 0; broadcastState(); renderAdmin(); toast(net.state.auto ? 'Ab jetzt startet alle 5 Minuten automatisch ein Event.' : 'Auto-Events aus.'); };
+$('aNpc').onclick = adminNpc;
 $('aNeon').onclick = () => { net.state.event = net.state.event === 'neon' ? null : 'neon'; setEvent(net.state.event, net.state.es); broadcastState(); renderAdmin(); };
 $('aSkin').onchange = e => { const v = e.target.value; net.state.skin = SKINS[v] ? v : null; broadcastState(); toast(net.state.skin ? `Alle tragen jetzt „${SKIN_NAMES[v]}“` : 'Jeder wählt seinen Skin wieder selbst'); };
 $('aCopy').onclick = () => { navigator.clipboard?.writeText(inviteLink()).then(() => toast('Einladungslink kopiert!'), () => { $('aLink').select(); toast('Link markiert: jetzt kopieren'); }); };
@@ -1204,7 +1364,12 @@ addEventListener('keydown', e => {
   if (k === 'c') camFar = !camFar;
 });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; keys[e.code] = false; });
-addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+const releaseAll = () => { for (const k in keys) keys[k] = false; };
+addEventListener('blur', releaseAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+addEventListener('contextmenu', releaseAll);
+// Mac: while Cmd is held the browser swallows the keyup of other keys
+addEventListener('keyup', e => { if (e.key === 'Meta') releaseAll(); });
 let dragging = false, lastX = 0;
 $('c').addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; });
 addEventListener('pointerup', () => dragging = false);
@@ -1220,18 +1385,30 @@ function initTouch() {
   joy.addEventListener('pointerdown', e => { jid = e.pointerId; joy.setPointerCapture(jid); const [cx, cy] = center(); setJ(e.clientX - cx, e.clientY - cy); e.preventDefault(); });
   joy.addEventListener('pointermove', e => { if (e.pointerId !== jid) return; const [cx, cy] = center(); setJ(e.clientX - cx, e.clientY - cy); });
   const end = e => { if (e.pointerId !== jid) return; jid = null; setJ(0, 0); };
-  joy.addEventListener('pointerup', end); joy.addEventListener('pointercancel', end);
+  joy.addEventListener('pointerup', end); joy.addEventListener('pointercancel', end); joy.addEventListener('lostpointercapture', end);
   for (const b of document.querySelectorAll('#tbtns button')) {
     const hold = b.dataset.hold, tap = b.dataset.tap;
     b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('on');
       if (hold) keys[hold] = true; if (tap) dispatchEvent(new KeyboardEvent('keydown', { key: tap })); });
     const up = () => { b.classList.remove('on'); if (hold) keys[hold] = false; if (tap) dispatchEvent(new KeyboardEvent('keyup', { key: tap })); };
-    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', () => { if (b.classList.contains('on')) up(); });
   }
+  // safety net: when no finger touches the screen any more, nothing may stay pressed
+  addEventListener('touchend', e => { if (e.touches.length) return; jid = null; setJ(0, 0); for (const b of document.querySelectorAll('#tbtns button.on')) { b.classList.remove('on'); if (b.dataset.hold) keys[b.dataset.hold] = false; } }, { passive: true });
+  addEventListener('touchcancel', () => { jid = null; setJ(0, 0); }, { passive: true });
 }
 if (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) initTouch();
 addEventListener('touchstart', () => { if (!document.body.classList.contains('touch')) initTouch(); }, { once: true, passive: true });
-const K = (...n) => n.some(x => keys[x]);
+const pad = {}; const padPrev = {};
+function pollPad() {
+  for (const k in pad) pad[k] = false;
+  const gp = [...(navigator.getGamepads?.() || [])].find(g => g && g.connected); if (!gp) return;
+  const ax = i => { const v = gp.axes[i] || 0; return Math.abs(v) > .35 ? v : 0; }, bt = i => { const b = gp.buttons[i]; return !!b && (b.pressed || b.value > .3); };
+  pad.w = bt(7) || ax(1) < 0; pad.s = bt(6) || ax(1) > 0; pad.a = ax(0) < 0 || bt(14); pad.d = ax(0) > 0 || bt(15); pad[' '] = bt(0); pad.shift = bt(10) || bt(5);
+  // single presses: B = ein/aus, X = benutzen, Y = Skins, Start = Admin-Panel, Back = Kamera
+  for (const [i, key] of [[1, 'f'], [2, 'e'], [3, 'k'], [9, 'p'], [8, 'c']]) { const now = bt(i); if (now && !padPrev[i]) dispatchEvent(new KeyboardEvent('keydown', { key })); if (!now && padPrev[i]) dispatchEvent(new KeyboardEvent('keyup', { key })); padPrev[i] = now; }
+}
+const K = (...n) => n.some(x => keys[x] || pad[x]);
 
 // ---------------------------------------------------------------- audio
 const audio = { ctx: null, muted: false };
@@ -1293,10 +1470,10 @@ function updateCar(c, dt, input) {
   const h = c.heading; _f.set(Math.sin(h), 0, Math.cos(h)); _r.set(Math.cos(h), 0, -Math.sin(h)); // _r: car's left in our convention
   let vF = c.vel.dot(_f), vR = c.vel.dot(_r);
   const hb = input.hand, gas = input.up && c.fuel > 0, brk = input.down;
-  const ACC = 16 + stats.stamina * .02, MAXF = 42, MAXR = 12;
+  const wint = isWinter() && c.pos.x < 900, ACC = (16 + stats.stamina * .02) * (wint ? .7 : 1), MAXF = 42, MAXR = 12; const px = c.pos.x, pz = c.pos.z;
   if (gas) { if (vF < -.5) vF += 30 * dt; else vF += ACC * (1 - Math.max(0, vF) / MAXF) * dt; }
   if (brk) { if (vF > .5) vF -= 32 * dt; else vF = Math.max(-MAXR, vF - 10 * dt); }
-  if (!gas && !brk) vF -= Math.sign(vF) * Math.min(Math.abs(vF), 3.5 * dt);
+  if (!gas && !brk) vF -= Math.sign(vF) * Math.min(Math.abs(vF), (6 + Math.abs(vF) * .12) * dt); // engine braking: rolls out by itself
   if (hb) vF -= Math.sign(vF) * Math.min(Math.abs(vF), 7 * dt);
   vF -= vF * Math.abs(vF) * 0.0009 * dt * 60 * dt; // light drag
   if (gas) c.fuel = Math.max(0, c.fuel - dt * 0.09); else c.fuel = Math.max(0, c.fuel - dt * .004);
@@ -1308,11 +1485,12 @@ function updateCar(c, dt, input) {
   if (hb) yaw *= 1.55;
   // drift: lateral slide keeps rotating a bit
   c.yawRate = damp(c.yawRate, yaw, hb ? 5 : 10, dt);
-  const grip = hb ? 0.9 : (Math.abs(vR) > 4 ? 2.6 : 9);
+  const grip = (hb ? 0.9 : (Math.abs(vR) > 4 ? 2.6 : 9)) * (wint ? .35 : 1);
   vR *= Math.exp(-grip * dt);
   c.vel.copy(_f).multiplyScalar(vF).addScaledVector(_r, vR);
   c.heading += c.yawRate * dt;
   c.pos.addScaledVector(c.vel, dt);
+  if (waterAt(c.pos.x, c.pos.z)) { c.pos.x = px; c.pos.z = pz; if (c === cars[playerCarIdx] && c.vel.length() > 6) { shake = .4; thud(c.vel.length()); } c.vel.set(0, 0, 0); }
   c.drift = Math.abs(vR);
   // collisions: 3 circles along the body
   for (const o of [-1.5, 0, 1.5]) {
@@ -1329,7 +1507,7 @@ function updateCar(c, dt, input) {
     const dx = c.pos.x - o.pos.x, dz = c.pos.z - o.pos.z, d = Math.hypot(dx, dz);
     if (d < 3.2 && d > .01) { const nx = dx / d, nz = dz / d; c.pos.x += nx * (3.2 - d); c.pos.z += nz * (3.2 - d); const vn = c.vel.x * nx + c.vel.z * nz; if (vn < 0) { c.vel.x -= nx * vn * 1.3; c.vel.z -= nz * vn * 1.3; if (-vn > 6) { shake = Math.min(1, -vn / 25); thud(-vn); } } if (!o.traffic) { o.pos.x -= nx * .3; o.pos.z -= nz * .3; } }
   }
-  const lim = EXT + 30; c.pos.x = clamp(c.pos.x, -lim, lim); c.pos.z = clamp(c.pos.z, -lim, lim);
+  const lim = EXT + 30; c.pos.x = clamp(c.pos.x, -lim, ISL.x1 + 20); c.pos.z = clamp(c.pos.z, -lim, lim);
   c.y = damp(c.y, groundY(c.pos.x, c.pos.z, 'out'), 14, dt);
   // effects
   if (c.drift > 3.5 && c.vel.length() > 6) {
@@ -1401,6 +1579,7 @@ function updatePeds(dt) {
   const pc = player.mode === 'car' ? cars[playerCarIdx] : null;
   const threats = traffic.map(c => c).concat(pc ? [pc] : []);
   for (const p of peds) {
+    if (p.frozenT > 0) { p.frozenT -= dt; if (p.frozenT <= 0) p.ch.setLook(null, iceOn); continue; }
     const o = ringPoint(p, p.tmp);
     if (p.state === 'walk') {
       p.s += p.dir * p.speed * dt; p.off = damp(p.off, 0, 2, dt);
@@ -1430,23 +1609,25 @@ function updateFoot(dt) {
   const mv = (K('w', 'arrowup') ? 1 : 0) - (K('s', 'arrowdown') ? 1 : 0);
   me.yaw += turn * 2.8 * dt;
   const sprint = K('shift', 'ShiftLeft') && stats.energy > 3 && mv > 0;
-  const sp = mv * (sprint ? 7 + stats.stamina * .04 : 3.6) * (mv < 0 ? .6 : 1);
+  const swim = me.loc === 'out' && waterAt(me.pos.x, me.pos.z) && !isWinter() && me.y < WATER_Y - .5; me.swim = swim;
+  const sp = mv * (swim ? (sprint ? 4.2 : 2.6) : sprint ? 7 + stats.stamina * .04 : 3.6) * (mv < 0 ? .6 : 1);
   me.pos.x += Math.sin(me.yaw) * sp * dt; me.pos.z += Math.cos(me.yaw) * sp * dt;
   if (sprint) stats.energy = Math.max(0, stats.energy - dt * .5);
   // collisions
   if (me.loc === 'out') {
     pushOut(me.pos, .45, 'out');
     if (!me.fly) for (const c of allCars()) { const dx = me.pos.x - c.pos.x, dz = me.pos.z - c.pos.z, d = Math.hypot(dx, dz); if (d < 2 && d > .01) { me.pos.x += dx / d * (2 - d); me.pos.z += dz / d * (2 - d); } }
-    const lim = EXT + 30; me.pos.x = clamp(me.pos.x, -lim, lim); me.pos.z = clamp(me.pos.z, -lim, lim);
+    const lim = EXT + 30; me.pos.x = clamp(me.pos.x, -lim, ISL.x1 + 60); me.pos.z = clamp(me.pos.z, -lim - 60, lim + 60);
   } else {
     const r = rooms[me.loc]; pushOut(me.pos, .45, me.loc);
     me.pos.x = clamp(me.pos.x, r.base.x - r.W / 2 + .6, r.base.x + r.W / 2 - .6); me.pos.z = clamp(me.pos.z, r.base.z - r.D / 2 + .6, r.base.z + r.D / 2 - .6);
   }
   // jump
   const gy = groundY(me.pos.x, me.pos.z, me.loc);
-  if (K(' ') && me.y <= gy + .01) me.vy = 6;
+  if (K(' ') && me.y <= gy + .01 && !me.swim) me.vy = 6;
+  if (me.swim && gy > me.y + .5) me.vy = Math.max(me.vy, 7); // climb out at the quay
   me.vy -= 20 * dt; me.y += me.vy * dt; if (me.y < gy) { me.y = gy; me.vy = 0; }
-  ch.play(me.y > gy + .05 ? 'jump' : mv ? 'walk' : 'idle', mv ? (sprint ? 2.2 : 1.1) * (mv < 0 ? -1 : 1) : 1);
+  ch.play(me.swim ? 'walk' : me.y > gy + .05 ? 'jump' : mv ? 'walk' : 'idle', me.swim ? (mv ? 1.6 : .7) : mv ? (sprint ? 2.2 : 1.1) * (mv < 0 ? -1 : 1) : 1);
 }
 
 // camera
@@ -1557,6 +1738,7 @@ function updateHUD() {
 const clock = new THREE.Clock(); let interestT = 0, energyT = 0;
 function frame() {
   const dt = Math.min(clock.getDelta(), 1 / 30);
+  pollPad();
   if (started) step(dt);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
@@ -1578,7 +1760,7 @@ function step(dt) {
   else { me.pos.copy(pc.pos); }
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
   if (!net.state.frozen) { updatePeds(dt); for (const n of roomNPCs) n.mixer.update(dt); }
-  updateIce();
+  updateIce(); updateSea(dt); updateAutoEvents(dt);
   me.ch.setLook(mySkin(), frozenMe());
   if (coins.length) { const p = me.mode === 'car' ? pc.pos : me.pos; const t2 = performance.now() / 1000;
     for (let k = coins.length - 1; k >= 0; k--) { const c = coins[k]; c.rotation.y = t2 * 2.5 + k; c.position.y = 1.2 + Math.sin(t2 * 3 + k) * .2;
@@ -1632,6 +1814,7 @@ async function boot() {
   buildWorld();
   buildInteriors();
   buildJail();
+  buildSea();
   // the player's car and a few parked cars
   makeCar('car_red', '#b3121b', -30, 3.5, Math.PI / 2);
   makeCar('car_yellow', '#f2b705', -S - 24, -RW - 1.2 + 9.5, Math.PI / 2).fuel = 25;
