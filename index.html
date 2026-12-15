@@ -21,7 +21,7 @@ canvas#c{display:block;position:fixed;inset:0;width:100%;height:100%}
 .bar i{display:block;height:7px;border-radius:4px;background:rgba(255,255,255,.15);overflow:hidden}
 .bar b{display:block;height:100%;border-radius:4px}
 #mapwrap{position:absolute;right:12px;top:12px;padding:6px}
-#map{display:block;width:190px;height:190px;border-radius:8px}
+#map{display:block;width:190px;height:190px;border-radius:50%}
 #place{font:13px "Russo One";text-align:center;margin-top:4px;color:var(--sun)}
 #speedo{position:absolute;right:16px;bottom:16px;width:200px;text-align:right}
 #speedo .v{font:46px/1 "Russo One";color:var(--ink)}
@@ -94,6 +94,19 @@ canvas#c{touch-action:none}
 #codePad .keys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 #codePad button{min-height:56px;font:22px "Russo One";border:0;border-radius:12px;background:#3a2c66;color:#fff;cursor:pointer}
 #codePad button:active{background:#ff2d95}#codePad .ok{background:#ffb347;color:#1a1030}#codePad .x{background:#5a2240}
+#chat{position:absolute;left:12px;bottom:190px;width:min(340px,60vw);pointer-events:none}
+#chatLog div{font:15px "Barlow Semi Condensed",sans-serif;color:#fff;text-shadow:0 1px 3px #000,0 0 6px #000;padding:2px 0;transition:opacity 1s}
+#chatLog b{color:#ffd166}#chatLog .me b{color:#19e3c6}#chatLog .sys{color:#bfe9ff;font-style:italic}
+#chatIn{display:none;pointer-events:auto;width:100%;margin-top:4px;font:16px "Barlow Semi Condensed";border:2px solid #ff3d8b;border-radius:10px;padding:8px;background:rgba(15,10,30,.85);color:#fff}
+#comm{position:absolute;right:220px;top:12px;display:flex;gap:6px;pointer-events:auto}
+#comm button{font:15px "Russo One";border:0;border-radius:20px;padding:8px 12px;min-height:40px;background:rgba(20,12,40,.82);color:#fff;cursor:pointer}
+#comm button.on{background:#19e3c6;color:#0b0b18}
+@media(max-width:700px){#comm{right:140px}#chat{bottom:230px}}
+body.touch #chat{bottom:240px}
+#scare{position:fixed;inset:0;display:grid;place-items:center;font:900 min(18vw,160px) "Russo One";color:#ff1a1a;text-shadow:0 0 40px #000,0 0 12px #f00;background:radial-gradient(circle,rgba(120,0,0,.25),rgba(0,0,0,.75));opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;z-index:40}
+#mini{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);display:none;pointer-events:auto;text-align:center}
+#miniTxt{font:20px "Russo One";padding:10px 18px}#miniQuit{margin-top:6px;font:15px "Russo One";border:0;border-radius:18px;padding:8px 16px;min-height:40px;background:#ff3d8b;color:#fff;cursor:pointer}
+body.aiming canvas#c{cursor:crosshair}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
@@ -111,6 +124,9 @@ canvas#c{touch-action:none}
     <div class="bar fuel"><span>Tank</span><i><b id="fuelb" style="background:#ffb347"></b></i><span id="fuelt">0 L</span></div></div>
   <div id="prompt" class="panel"></div>
   <div id="toasts"></div>
+  <div id="mini"><div id="miniTxt" class="panel"></div><button id="miniQuit">Beenden (Esc)</button></div>
+  <div id="chat"><div id="chatLog"></div><input id="chatIn" maxlength="200" autocomplete="off" placeholder="Nachricht schreiben, Enter senden"></div>
+  <div id="comm"><button id="chatBtn" title="Textchat (T)">💬 Chat</button><button id="micBtn" title="Sprachchat an/aus (V)">🎤 Aus</button></div>
   <div id="menu" class="panel" role="dialog"></div>
   <div id="progress" class="panel"><span id="progt"></span><i><b id="progb"></b></i></div>
   <div id="help" class="panel"></div>
@@ -134,7 +150,7 @@ canvas#c{touch-action:none}
     <p id="aStatus"></p>
     <div id="aInvite" class="ainv" style="display:none"><span>Einladungslink für Mitspieler:</span><input id="aLink" readonly><button id="aCopy">Link kopieren</button></div>
     <div class="acode" id="aCodeBox"><span id="aCodeTxt"></span><button id="aCodeSet">Code erstellen</button><button id="aCodeDel" class="warn">Code löschen</button></div>
-    <div class="aglob"><button id="aFreeze">Alle einfrieren</button><button id="aFly">Fliegen an (G)</button><button id="aCash">Mir 1.000 € geben</button><button id="aJailGo">Zum Bannraum gehen</button><button id="aGold">Gold-Event starten</button><button id="aNeon">Neon-Event starten</button><button id="aWinter">Winter-Event starten</button><button id="aAuto">Auto-Events alle 5 Min: AUS</button><button id="aNpc">Admin an NPC geben (Test)</button><label class="aslab">Skin für alle <select id="aSkin"><option value="">Jeder wählt selbst</option><option value="normal">Normal</option><option value="gold">Gold</option><option value="neon">Neon</option><option value="polizei">Polizei</option><option value="anzug">Anzug</option><option value="sportler">Sportler</option><option value="astronaut">Astronaut</option></select></label><button id="aUnkick">Gekickte wieder reinlassen</button><button id="aLogout">Chef auf diesem Gerät abmelden</button></div>
+    <div class="aglob"><button id="aFreeze">Alle einfrieren</button><button id="aFly">Fliegen an (G)</button><button id="aCash">Mir 1.000 € geben</button><button id="aJailGo">Zum Bannraum gehen</button><button id="aGold">Gold-Event starten</button><button id="aNeon">Neon-Event starten</button><button id="aWinter">Winter-Event starten</button><button id="aAuto">Auto-Events alle 5 Min: AUS</button><button id="aNpc">Admin an NPC geben (Test)</button><button id="aPickup">Riesen-Pickup zu mir holen</button><label class="aslab">Skin für alle <select id="aSkin"><option value="">Jeder wählt selbst</option><option value="normal">Normal</option><option value="gold">Gold</option><option value="neon">Neon</option><option value="polizei">Polizei</option><option value="anzug">Anzug</option><option value="sportler">Sportler</option><option value="astronaut">Astronaut</option></select></label><button id="aUnkick">Gekickte wieder reinlassen</button><button id="aLogout">Chef auf diesem Gerät abmelden</button></div>
     <div id="adminList"></div>
   </div>
 </div>
@@ -162,6 +178,7 @@ canvas#c{touch-action:none}
 </div>
 <div id="codePad"><div class="pad"><h3 id="cpTitle">Admin-Code</h3><div class="sub" id="cpSub">Tippe den Code mit den Zahlen 1 bis 9</div><div id="cpDots">&nbsp;</div>
 <div class="keys"><button data-d="1">1</button><button data-d="2">2</button><button data-d="3">3</button><button data-d="4">4</button><button data-d="5">5</button><button data-d="6">6</button><button data-d="7">7</button><button data-d="8">8</button><button data-d="9">9</button><button class="x" id="cpDel">⌫</button><button class="x" id="cpClose">✕</button><button class="ok" id="cpOk">OK</button></div></div></div>
+<div id="scare"></div>
 <script type="module" src="game.js"></script>
 </body>
 </html>
