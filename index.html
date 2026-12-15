@@ -59,7 +59,7 @@ canvas#c{display:block;position:fixed;inset:0;width:100%;height:100%}
 #frost{position:absolute;inset:0;opacity:0;transition:opacity .6s;box-shadow:inset 0 0 140px 40px rgba(170,225,255,.85);background:radial-gradient(ellipse at center,rgba(255,255,255,0) 55%,rgba(190,235,255,.35))}
 #evbanner{position:absolute;left:50%;top:64px;transform:translateX(-50%);font:18px "Russo One";letter-spacing:.02em}
 #evbanner.ev-gold{color:#ffcf33;border:2px solid #ffcf33}#evbanner.ev-neon{color:#ff2d95;border:2px solid #19e3ff;text-shadow:0 0 10px #ff2d95}
-.aslab{display:grid;gap:4px;font-size:14px}#aSkin{min-height:40px;font:16px "Barlow Semi Condensed";border-radius:8px;border:0;padding:6px;background:#2a2342;color:#fff}
+.aslab{display:grid;gap:4px;font-size:14px}#aSkin,.asel{min-height:40px;font:16px "Barlow Semi Condensed";border-radius:8px;border:0;padding:6px;background:#2a2342;color:#fff}
 #touch{position:absolute;inset:0;pointer-events:none}
 #joy{position:absolute;left:24px;bottom:24px;width:160px;height:160px;border-radius:50%;background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.35);pointer-events:auto;touch-action:none}
 #knob{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:rgba(255,61,139,.85)}
@@ -71,6 +71,8 @@ body.touch #help{display:none}body.touch #speedo{bottom:auto;top:250px}
 canvas#c{touch-action:none}
 .ainv{display:grid;gap:6px;margin-bottom:10px;font-size:14px}#aLink{min-height:40px;font:15px "Barlow Semi Condensed";border-radius:8px;border:0;padding:6px 8px;background:#2a2342;color:#fff}
 .nick{display:block;margin-top:16px;font-size:17px}.nick input{display:block;margin:6px auto 0;width:min(320px,90%);min-height:44px;font:18px "Barlow Semi Condensed";text-align:center;border-radius:10px;border:0;padding:8px}
+#clock{font:700 15px "Barlow Semi Condensed";text-align:center;opacity:.95}
+.qsel{display:flex;gap:6px;align-items:center;justify-content:center;margin:10px 0 4px;font:15px "Barlow Semi Condensed"}.qsel button{min-height:36px;padding:4px 12px;border-radius:18px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);color:#fff;font:700 14px "Barlow Semi Condensed";cursor:pointer}.qsel button.on{background:#ff3d8b;border-color:#ff3d8b}
 #online{font-size:12px;text-align:center;opacity:.9;max-width:190px;pointer-events:auto;cursor:pointer;text-decoration:underline dotted}
 #dbg{font-size:11px;max-width:190px;margin-top:4px;line-height:1.35;word-break:break-word}
 #adminBtn{position:absolute;left:50%;top:12px;transform:translateX(-50%);pointer-events:auto;font:15px "Russo One";background:#ffb347;color:#1a1030;border:0;border-radius:22px;padding:10px 18px;min-height:44px;cursor:pointer}
@@ -124,7 +126,7 @@ body.aiming canvas#c{cursor:crosshair}
     <div class="bank" id="bank">Konto: 0 €</div>
     <div id="bars"></div>
   </div>
-  <div id="mapwrap" class="panel"><canvas id="map" width="380" height="380"></canvas><div id="place">Straße</div><div id="online" role="button" tabindex="0" title="Antippen für Details">Einzelspieler</div><div id="dbg" style="display:none"></div></div>
+  <div id="mapwrap" class="panel"><canvas id="map" width="380" height="380"></canvas><div id="clock">☀️ 12:00</div><div id="place">Straße</div><div id="online" role="button" tabindex="0" title="Antippen für Details">Einzelspieler</div><div id="dbg" style="display:none"></div></div>
   <div id="mission" class="panel"></div>
   <div id="speedo" class="panel"><div id="drift"></div><span class="v" id="kmh">0</span> <span class="u">km/h</span>
     <div class="bar fuel"><span>Tank</span><i><b id="fuelb" style="background:#ffb347"></b></i><span id="fuelt">0 L</span></div></div>
@@ -132,7 +134,7 @@ body.aiming canvas#c{cursor:crosshair}
   <div id="toasts"></div>
   <div id="mini"><div id="miniTxt" class="panel"></div><button id="miniQuit">Beenden (Esc)</button></div>
   <div id="chat"><div id="chatLog"></div><input id="chatIn" maxlength="200" autocomplete="off" placeholder="Nachricht schreiben, Enter senden"></div>
-  <div id="comm"><button id="chatBtn" title="Textchat (T)">💬 Chat</button><button id="micBtn" title="Sprachchat an/aus (V)">🎤 Aus</button></div>
+  <div id="comm"><button id="chatBtn" title="Textchat (T)">💬 Chat</button><button id="gfxBtn" title="Grafik-Qualität">⚙️</button><button id="micBtn" title="Sprachchat an/aus (V)">🎤 Aus</button></div>
   <div id="menu" class="panel" role="dialog"></div>
   <div id="progress" class="panel"><span id="progt"></span><i><b id="progb"></b></i></div>
   <div id="help" class="panel"></div>
@@ -160,7 +162,7 @@ body.aiming canvas#c{cursor:crosshair}
     <p id="aStatus"></p>
     <div id="aInvite" class="ainv" style="display:none"><span>Einladungslink für Mitspieler:</span><input id="aLink" readonly><button id="aCopy">Link kopieren</button></div>
     <div class="acode" id="aCodeBox"><span id="aCodeTxt"></span><button id="aCodeSet">Code erstellen</button><button id="aCodeDel" class="warn">Code löschen</button></div>
-    <div class="aglob"><button id="aFreeze">Alle einfrieren</button><button id="aFly">Fliegen an (G)</button><button id="aCash">Mir 1.000 € geben</button><button id="aJailGo">Zum Bannraum gehen</button><button id="aGold">Gold-Event starten</button><button id="aNeon">Neon-Event starten</button><button id="aWinter">Winter-Event starten</button><button id="aAuto">Auto-Events alle 5 Min: AUS</button><button id="aNpc">Admin an NPC geben (Test)</button><button id="aPickup">Riesen-Pickup zu mir holen</button><label class="aslab">Skin für alle <select id="aSkin"><option value="">Jeder wählt selbst</option><option value="normal">Normal</option><option value="gold">Gold</option><option value="neon">Neon</option><option value="polizei">Polizei</option><option value="anzug">Anzug</option><option value="sportler">Sportler</option><option value="astronaut">Astronaut</option></select></label><button id="aUnkick">Gekickte wieder reinlassen</button><button id="aLogout">Chef auf diesem Gerät abmelden</button></div>
+    <div class="aglob"><button id="aFreeze">Alle einfrieren</button><button id="aFly">Fliegen an (G)</button><button id="aCash">Mir 1.000 € geben</button><button id="aJailGo">Zum Bannraum gehen</button><button id="aGold">Gold-Event starten</button><button id="aNeon">Neon-Event starten</button><button id="aWinter">Winter-Event starten</button><button id="aAuto">Auto-Events alle 5 Min: AUS</button><button id="aNpc">Admin an NPC geben (Test)</button><button id="aPickup">Riesen-Pickup zu mir holen</button><label class="aslab">Skin für alle <select id="aSkin"><option value="">Jeder wählt selbst</option><option value="normal">Normal</option><option value="gold">Gold</option><option value="neon">Neon</option><option value="polizei">Polizei</option><option value="anzug">Anzug</option><option value="sportler">Sportler</option><option value="astronaut">Astronaut</option></select></label><label class="aslab">Tageszeit <select id="aTod" class="asel"><option value="">Läuft von selbst</option><option value="morning">Morgen</option><option value="day">Mittag</option><option value="sunset">Sonnenuntergang</option><option value="night">Nacht</option></select></label><label class="aslab">Wetter <select id="aWeather" class="asel"><option value="">Wechselt von selbst</option><option value="rain">Regen</option><option value="clear">Klar</option></select></label><button id="aUnkick">Gekickte wieder reinlassen</button><button id="aLogout">Chef auf diesem Gerät abmelden</button></div>
     <div id="adminList"></div>
   </div>
 </div>
@@ -182,6 +184,8 @@ body.aiming canvas#c{cursor:crosshair}
     <label class="nick">Dein Name <input id="nick" maxlength="20" autocomplete="off" placeholder="z. B. Normann"></label>
     <button id="ownerLogin" type="button" style="margin-top:8px;background:none;border:0;color:#ffd9a0;text-decoration:underline;font:14px 'Barlow Semi Condensed';cursor:pointer;min-height:32px">Chef-Login (nur für den Ersteller)</button>
     <div id="loadbar"><b></b></div>
+    <div class="qsel gsel">Figur: <button type="button" data-g="m">👨 Mann</button><button type="button" data-g="f">👩 Frau</button></div>
+    <div class="qsel">Grafik: <button type="button" data-q="low">Niedrig</button><button type="button" data-q="mid">Mittel</button><button type="button" data-q="ultra">Ultra</button></div>
     <button id="play" disabled>Lädt …</button>
     <small>Mehrspieler für eingeladene Mitspieler · Bäume &amp; Brunnen: Kenney (kenney.nl) · Pfeiltasten gehen auch</small>
   </div>
