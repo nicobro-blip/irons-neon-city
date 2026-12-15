@@ -1126,9 +1126,10 @@ function makeCharacter(shirt, rng = Math.random) {
       t += dt * Math.abs(ch.ts || 1); const a = ch.anim, dir = (ch.ts || 1) < 0 ? -1 : 1;
       let bob = 0;
       if (a === 'walk') { const ph = t * 5.2 * dir; legs.forEach((l, k) => { const s2 = Math.sin(ph + k * Math.PI); l.hip.rotation.x = s2 * .55; l.knee.rotation.x = Math.max(0, -Math.cos(ph + k * Math.PI)) * .8; }); arms.forEach((m, k) => { m.sh.rotation.x = -Math.sin(ph + k * Math.PI) * .45; m.sh.rotation.z = m.sx * .06; m.el.rotation.x = -.35; }); bob = Math.abs(Math.sin(ph)) * .04; }
+      else if (a === 'dance') { const ph = t * 6.5; legs.forEach((l, k) => { const u = Math.max(0, Math.sin(ph + k * Math.PI)); l.hip.rotation.x = -u * .55; l.knee.rotation.x = u * 1.1; }); arms.forEach((m, k) => { m.sh.rotation.x = -2.7 + Math.sin(ph * 2 + k * Math.PI) * .45; m.sh.rotation.z = m.sx * (.45 + Math.sin(ph) * .35); m.el.rotation.x = -.7 + Math.sin(ph * 2) * .35; }); bob = Math.abs(Math.sin(ph)) * .1; body.rotation.y = Math.sin(ph * .5) * 1.1; }
       else if (a === 'jump') { const ph = t * 7; legs.forEach((l, k) => { l.hip.rotation.x = Math.sin(ph + k) * .25; l.knee.rotation.x = .3 + Math.sin(ph * 2) * .2; }); arms.forEach((m, k) => { m.sh.rotation.x = -2.5 + Math.sin(ph + k * 1.5) * .5; m.sh.rotation.z = m.sx * (.3 + Math.sin(ph) * .2); m.el.rotation.x = -.4; }); bob = Math.abs(Math.sin(ph)) * .09; body.rotation.y = Math.sin(ph * .5) * .3; }
       else { legs.forEach(l => { l.hip.rotation.x = 0; l.knee.rotation.x = 0; }); arms.forEach(m => { m.sh.rotation.x = Math.sin(t * 1.5) * .03; m.sh.rotation.z = m.sx * .08; m.el.rotation.x = -.12; }); bob = Math.sin(t * 2) * .006; body.rotation.y = 0; }
-      if (a !== 'jump') body.rotation.y = 0;
+      if (a !== 'jump' && a !== 'dance') body.rotation.y = 0;
       body.position.y = bob;
     } } };
   const roles = new Map([[face, 'face'], [skin, 'skin'], [cloth, 'cloth'], [pants, 'pants'], [hair, 'hair'], [shoe, 'shoe']]);
@@ -1408,6 +1409,7 @@ function wireRoom(room) {
   room.on('admin.granted', () => { if (net.admin) return; net.admin = true; net.coAdmin = true; updateNetUI(); freezePeds(5); toast('Der Chef hat dir das Admin-Panel gegeben! Öffnen mit P oder oben am Knopf.', '#ffb347'); });
   room.on('admin.npcfreeze', m => { if (!net.admin || net.coAdmin) freezePeds(clamp(+m.data?.s || 5, 1, 10)); });
   room.on('admin.revoked', () => { if (!net.coAdmin) return; net.admin = false; net.coAdmin = false; if (adminOpen) toggleAdmin(); if (player.loc === 'villa') { applyLocation('out'); player.pos.copy(shopDoors.villa.pos); } player.fly = false; player.vy = 0; updateNetUI(); toast('Deine Admin-Rechte wurden entzogen. Mit dem neuen Code kommst du wieder rein.', '#ff6b6b'); codePad(true); });
+  room.on('fx', onFx);
   room.on('chat', m => { const d = m.data; if (d && d.id !== net.peer?.id) chatLine(d.n, d.x); });
   room.on('admin.tp', m => { const d = m.data; if (d && isMe(d.to)) teleportTo(d); });
 }
@@ -1455,7 +1457,7 @@ async function ownerLogin(pin) {
 }
 function nickName() { let n = ''; try { n = localStorage.getItem('inc-nick') || ''; } catch (e) { } const inp = $('nick'); if (inp && inp.value.trim()) n = inp.value.trim().slice(0, 20); try { localStorage.setItem('inc-nick', n); } catch (e) { } return n || 'Spieler'; }
 function peerRoom(peer, isHost, hostId) {
-  const L = { chatT: {}, admins: new Set(), granted: new Set(), authCb: null, isAdmin: false, banned: new Set(), peers: new Map(), on: {}, peerFns: [], connFns: [], ok: false, me: peer.id, conns: new Map(), host: null, mine: {} };
+  const L = { chatT: {}, fxT: {}, admins: new Set(), granted: new Set(), authCb: null, isAdmin: false, banned: new Set(), peers: new Map(), on: {}, peerFns: [], connFns: [], ok: false, me: peer.id, conns: new Map(), host: null, mine: {} };
   const P = (id, pres, me) => ({ peer: id, by: null, isMe: !!me, sameTab: !!me, kind: 'viewer', guest: false, presence: pres || {} });
   const snap = () => [P(L.me, L.mine, true), ...[...L.peers].map(([id, pr]) => P(id, pr))];
   const fire = (joined = [], left = []) => { const ps = snap(); L.peerFns.forEach(f => f({ peers: ps, joined, left, updated: [] })); };
@@ -1468,6 +1470,7 @@ function peerRoom(peer, isHost, hostId) {
       conn.on('open', () => { L.conns.set(conn.peer, conn); L.peers.set(conn.peer, {}); conn.send({ t: 'hello', peers: [[L.me, L.mine], ...[...L.peers].filter(([id]) => id !== conn.peer)] }); bcast({ t: 'join', id: conn.peer }, conn.peer); fire([P(conn.peer)]); });
       conn.on('data', m => { if (okObj(m) && m.t === 'pres' && okObj(m.p) && typeof m.p.nick === 'string' && L.banned.has(m.p.nick)) { conn.send({ t: 'ev', topic: 'admin.state', data: { kick: [conn.peer] }, from: L.me }); setTimeout(() => conn.close(), 800); return; }
         if (okObj(m) && m.t === 'chat' && typeof m.x === 'string') { const now = Date.now(); if (now - (L.chatT[conn.peer] || 0) < 700) return; L.chatT[conn.peer] = now; const pr = L.peers.get(conn.peer) || {}; const msg = { t: 'chatm', id: conn.peer, n: String(pr.nick || 'Spieler').slice(0, 24), x: m.x.slice(0, 200) }; bcast(msg, conn.peer); deliver('chat', msg, conn.peer); return; }
+        if (okObj(m) && m.t === 'fx' && okObj(m.d)) { const now = Date.now(); if (now - (L.fxT[conn.peer] || 0) < 300) return; L.fxT[conn.peer] = now; if (m.d.k === 'dance' && !L.admins.has(conn.peer) && !(net.state.vip || []).includes(conn.peer)) return; const pr = L.peers.get(conn.peer) || {}; const d = { ...m.d, n: String(pr.nick || 'Spieler').slice(0, 24) }; if (JSON.stringify(d).length > 600) return; bcast({ t: 'fxm', d }, conn.peer); deliver('fx', d, conn.peer); return; }
         if (okObj(m) && m.t === 'auth') { const ok = !!net.hostCode && m.code === net.hostCode; if (ok) { L.admins.add(conn.peer); L.granted.delete(conn.peer); } conn.send({ t: ok ? 'authok' : 'authno' }); return; }
         if (okObj(m) && L.admins.has(conn.peer)) {
           if (m.t === 'emit' && typeof m.topic === 'string' && m.topic.startsWith('admin.')) { if (m.topic === 'admin.state' && okObj(m.data)) m.data = { ...m.data, kick: net.state.kick }; // code-admins cannot kick
@@ -1484,6 +1487,7 @@ function peerRoom(peer, isHost, hostId) {
     conn.on('data', m => {
       if (!okObj(m)) return;
       if (m.t === 'chatm' && typeof m.x === 'string') { deliver('chat', { id: String(m.id), n: String(m.n || 'Spieler').slice(0, 24), x: m.x.slice(0, 200) }, m.id); return; }
+      if (m.t === 'fxm' && okObj(m.d)) { deliver('fx', m.d, hostId); return; }
       if (m.t === 'grant') { L.isAdmin = true; deliver('admin.granted', {}, hostId); return; }
       if (m.t === 'revoke' && m.from !== L.me) { L.isAdmin = false; deliver('admin.revoked', {}, hostId); return; }
       if (m.t === 'authok' || m.t === 'authno') { L.isAdmin = m.t === 'authok'; L.authCb?.(L.isAdmin); L.authCb = null; return; }
@@ -1506,6 +1510,7 @@ function peerRoom(peer, isHost, hostId) {
     kick(id) { if (!isHost) { if (L.isAdmin && L.host?.open) L.host.send({ t: 'kick', id }); return; } const pr = L.peers.get(id); if (pr && typeof pr.nick === 'string') L.banned.add(pr.nick); const c = L.conns.get(id); if (c) setTimeout(() => c.close(), 1500); },
     revokeAdmins() { for (const id of [...L.admins]) if (!L.granted.has(id)) { const c = L.conns.get(id); if (c?.open) c.send({ t: 'revoke' }); L.admins.delete(id); } },
     chat(x) { x = String(x).slice(0, 200); if (isHost) bcast({ t: 'chatm', id: L.me, n: String(net.nick || 'Chef').slice(0, 24), x }); else if (L.host?.open) L.host.send({ t: 'chat', x }); else return false; return true; },
+    fx(d) { if (isHost) bcast({ t: 'fxm', d: { ...d, n: String(net.nick || 'Chef').slice(0, 24) } }); else if (L.host?.open) L.host.send({ t: 'fx', d }); },
     grant(id) { const c = L.conns.get(id); if (!isHost || !c?.open) return false; L.admins.add(id); L.granted.add(id); c.send({ t: 'grant' }); return true; },
     take(id) { const c = L.conns.get(id); L.admins.delete(id); L.granted.delete(id); if (c?.open) c.send({ t: 'revoke' }); },
     isAdminPeer(id) { return L.admins.has(id); },
@@ -1598,7 +1603,7 @@ function updateNet(dt) {
     const foot = s2.m === 'foot'; r.foot = foot;
     r.ch.root.visible = foot; r.ch.root.position.lerp(_t.set(x, y, z), k);
     r.ch.root.rotation.y += angDiff(r.ch.root.rotation.y, +s2.yaw || 0) * k;
-    r.ch.setLook(SKINS[s2.sk] ? s2.sk : 'normal', !!s2.ice); r.ch.play(['idle', 'walk', 'jump'].includes(s2.a) ? s2.a : 'idle', clamp(+s2.ts || 1, -3, 3)); if (!s2.ice) r.ch.mixer.update(dt);
+    r.ch.setLook(SKINS[s2.sk] ? s2.sk : 'normal', !!s2.ice); r.ch.play(['idle', 'walk', 'jump', 'dance'].includes(s2.a) ? s2.a : 'idle', clamp(+s2.ts || 1, -3, 3)); if (!s2.ice) r.ch.mixer.update(dt);
     if (Array.isArray(s2.c)) {
       const [cx, cy, cz, ch2, st] = s2.c.map(Number); ensureRemoteCar(r, typeof s2.col === 'string' && /^#[0-9a-f]{6}$/i.test(s2.col) ? s2.col : '#888', !!s2.pk);
       if ([cx, cz, ch2].every(Number.isFinite)) {
@@ -1617,8 +1622,9 @@ function updateNet(dt) {
 }
 function applyAdminState(d) {
   if (!d || typeof d !== 'object') return;
-  const st = { auto: !!d.auto, event: ['gold', 'neon', 'winter'].includes(d.event) ? d.event : null, es: Number.isFinite(+d.es) ? +d.es : 1, skin: SKINS[d.skin] ? d.skin : null, frozen: !!d.frozen, jail: Array.isArray(d.jail) ? d.jail.filter(x => typeof x === 'string') : [], kick: Array.isArray(d.kick) ? d.kick.filter(x => typeof x === 'string') : [] };
-  const wasFrozen = net.state.frozen, oldSkin = net.state.skin; net.state = st; setEvent(st.event, st.es);
+  const st = { auto: !!d.auto, event: ['gold', 'neon', 'winter'].includes(d.event) ? d.event : null, es: Number.isFinite(+d.es) ? +d.es : 1, skin: SKINS[d.skin] ? d.skin : null, frozen: !!d.frozen, jail: Array.isArray(d.jail) ? d.jail.filter(x => typeof x === 'string') : [], kick: Array.isArray(d.kick) ? d.kick.filter(x => typeof x === 'string') : [], vip: Array.isArray(d.vip) ? d.vip.filter(x => typeof x === 'string').slice(0, 100) : [] };
+  const wasVip = isVip(), wasFrozen = net.state.frozen, oldSkin = net.state.skin; net.state = st; setEvent(st.event, st.es);
+  if (isVip() !== wasVip) { if (isVip()) toast('⭐ Du bist jetzt VIP! Du hast die Tanzbombe: mit R auswählen, mit X werfen.', '#ffd23f'); else toast('Dein VIP wurde weggenommen.', '#ff6b6b'); updateThrowHud(); }
   if (!net.admin && st.skin !== oldSkin) toast(st.skin ? `Der Chef hat allen den Skin „${SKIN_NAMES[st.skin]}“ gegeben` : 'Ihr könnt eure Skins wieder selbst wählen');
   if (!net.admin && st.frozen !== wasFrozen) toast(st.frozen ? 'Der Chef hat alle eingefroren!' : 'Ihr seid wieder aufgetaut.', '#8ecae6');
   if (net.coAdmin && st.kick.some(isMe) && !net.kicked) { kickMe(); return; }
@@ -1694,7 +1700,7 @@ function updateAutoEvents(dt) {
   toast(npcAdmin ? 'Der Admin-NPC startet ein neues Event!' : 'Automatisches Event gestartet!', '#ffb347');
 }
 function renderAdmin() {
-  const el = $('adminList');
+  const el = $('adminList'); document.querySelector('#admin .ahead h2').textContent = net.admin && !net.coAdmin ? 'Chef-Panel' : 'Admin-Panel';
   $('aFreeze').textContent = net.state.frozen ? 'Alle auftauen' : 'Alle einfrieren';
   $('aFly').textContent = player.fly ? 'Fliegen aus (G)' : 'Fliegen an (G)';
   $('aGold').textContent = net.state.event === 'gold' ? 'Gold-Event beenden' : 'Gold-Event starten';
@@ -1718,7 +1724,7 @@ function renderAdmin() {
     const k = r.by || r.peer; const row = document.createElement('div'); row.className = 'arow';
     const nm = document.createElement('div'); nm.className = 'anm'; const b = document.createElement('b'); b.textContent = r.name || 'Spieler'; const sm = document.createElement('small'); sm.textContent = locName(r.pres.s?.l) + (r.pres.s?.m === 'car' ? ' · fährt' : ''); nm.append(b, sm);
     const mk = (t, fn, cls) => { const bt = document.createElement('button'); bt.textContent = t; if (cls) bt.className = cls; bt.onclick = fn; return bt; };
-    row.append(nm, mk('+500 €', () => adminMoney(k, 500)), mk('Zu mir', () => adminTp(k)), mk(net.state.jail.includes(k) ? 'Freilassen' : 'Bannraum', () => adminJail(k)), ...(net.coAdmin ? [] : [mk('Kicken', () => adminKick(k), 'warn')]), ...(!net.coAdmin && net.room?.grant ? [mk(net.room.isAdminPeer(r.peer) ? 'Admin weg' : 'Admin geben', () => adminGrant(r.peer))] : []));
+    row.append(nm, mk('+500 €', () => adminMoney(k, 500)), mk('Zu mir', () => adminTp(k)), mk((net.state.vip || []).includes(k) ? 'VIP weg' : 'VIP geben', () => adminVip(k)), mk(net.state.jail.includes(k) ? 'Freilassen' : 'Bannraum', () => adminJail(k)), ...(net.coAdmin ? [] : [mk('Kicken', () => adminKick(k), 'warn')]), ...(!net.coAdmin && net.room?.grant ? [mk(net.room.isAdminPeer(r.peer) ? 'Admin weg' : 'Admin geben', () => adminGrant(r.peer))] : []));
     el.append(row);
   }
 }
@@ -1733,8 +1739,8 @@ function renderDbg() {
 $('online').onclick = () => { dbgOpen = !dbgOpen; $('dbg').style.display = dbgOpen ? 'block' : 'none'; if (dbgOpen) renderDbg(); };
 setInterval(() => { if (dbgOpen) renderDbg(); }, 1000);
 function updateNetUI() {
-  $('online').textContent = (net.room && net.connected ? `Mehrspieler: ${net.online} online` + (net.allPeers > net.online ? ` (${net.allPeers} verbunden)` : '') : net.status || 'Einzelspieler') + (net.presErr ? ' · Sendefehler: ' + net.presErr : '') + (net.meName ? ` · Du: ${net.meName}` : '') + (net.admin ? (net.coAdmin ? ' · Admin' : ' · Chef') : '');
-  $('adminBtn').style.display = started && !net.kicked ? 'block' : 'none';
+  $('online').textContent = (net.room && net.connected ? `Mehrspieler: ${net.online} online` + (net.allPeers > net.online ? ` (${net.allPeers} verbunden)` : '') : net.status || 'Einzelspieler') + (net.presErr ? ' · Sendefehler: ' + net.presErr : '') + (net.meName ? ` · Du: ${net.meName}` : '') + (net.admin ? (net.coAdmin ? ' · Admin' : ' · Chef') : isVip() ? ' · VIP' : ''); updateThrowHud();
+  $('adminBtn').textContent = net.admin && !net.coAdmin ? 'Chef-Panel (P)' : 'Admin-Panel (P)'; $('adminBtn').style.display = started && !net.kicked ? 'block' : 'none';
   $('frozen').style.display = frozenMe() ? 'block' : 'none';
 }
 $('adminBtn').onclick = toggleAdmin; $('aClose').onclick = toggleAdmin;
@@ -1802,6 +1808,91 @@ async function toggleMic() {
 $('micBtn').onclick = toggleMic;
 setInterval(() => { hookVoice(); if (voice.stream) voiceCallAll(); }, 2000);
 
+// ---------------------------------------------------------------- throwing: snowballs, chips and the dance bomb (admins + VIPs)
+const THROW = [{ k: 'snow', name: 'Schneeball', ico: '❄️' }, { k: 'chips', name: 'Chips', ico: '🍟' }, { k: 'dance', name: 'Tanzbombe', ico: '💣' }];
+let throwIdx = 0, throwCd = 0, danceCd = 0; const projs = [], parts = [], seenFx = new Set();
+const isVip = () => (net.state.vip || []).some(isMe);
+const canDance = () => net.admin || isVip();
+const projMats = { snow: mat('#f4f8ff', { roughness: .9 }), chips: mat('#e8352b', { roughness: .4, metalness: .3 }), dance: mat('#1a1030', { roughness: .3, metalness: .5 }) };
+const partGeo = new THREE.BoxGeometry(.07, .07, .02), partMats = {};
+const partMat = c => partMats[c] ||= new THREE.MeshBasicMaterial({ color: c });
+function makeProj(k) {
+  const g = new THREE.Group();
+  if (k === 'snow') g.add(new THREE.Mesh(new THREE.SphereGeometry(.13, 10, 8), projMats.snow));
+  else if (k === 'chips') { const b = new THREE.Mesh(new THREE.BoxGeometry(.22, .3, .08), projMats.chips); g.add(b); const s = new THREE.Mesh(new THREE.BoxGeometry(.23, .08, .085), mat('#ffd23f')); s.position.y = .03; g.add(s); }
+  else { g.add(new THREE.Mesh(new THREE.SphereGeometry(.2, 14, 10), projMats.dance)); const r = new THREE.Mesh(new THREE.TorusGeometry(.2, .025, 6, 20), new THREE.MeshBasicMaterial({ color: '#ff3d8b' })); r.rotation.x = Math.PI / 2; g.add(r); const f = new THREE.Mesh(new THREE.SphereGeometry(.05, 6, 6), new THREE.MeshBasicMaterial({ color: '#ffe066' })); f.position.y = .26; g.add(f); g.userData.fuse = f; }
+  scene.add(g); return g;
+}
+function burst(p, k, n) {
+  const cols = k === 'snow' ? ['#ffffff', '#e3f0ff'] : k === 'chips' ? ['#ffd23f', '#f5b82e', '#e8352b'] : ['#ff3d8b', '#19e3c6', '#ffe066', '#7b5cff', '#ffffff'];
+  for (let i = 0; i < n; i++) {
+    if (parts.length > 260) { const o = parts.shift(); scene.remove(o.m); }
+    const m = new THREE.Mesh(partGeo, partMat(cols[i % cols.length])); m.position.copy(p); m.rotation.set(Math.random() * 6, Math.random() * 6, 0);
+    const s = k === 'dance' ? 9 : 3.5; scene.add(m);
+    parts.push({ m, v: new V3((Math.random() - .5) * s, Math.random() * s * .8 + 1, (Math.random() - .5) * s), life: k === 'dance' ? 2.2 : 1.1 });
+  }
+}
+function throwSfx(k) {
+  const ctx = audio.ctx; if (!ctx || audio.muted) return; const t = ctx.currentTime;
+  const tone = (f, d, at, type = 'triangle', v = .14) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f, t + at); if (k === 'boom') o.frequency.exponentialRampToValueAtTime(40, t + at + d); g.gain.setValueAtTime(v, t + at); g.gain.exponentialRampToValueAtTime(.001, t + at + d); o.connect(g); g.connect(audio.master); o.start(t + at); o.stop(t + at + d + .05); };
+  if (k === 'throw') tone(520, .12, 0, 'sine', .06);
+  else if (k === 'splat') tone(180, .15, 0, 'square', .07);
+  else if (k === 'boom') { tone(160, .5, 0, 'sawtooth', .3); [523, 659, 784, 1046].forEach((f, i) => tone(f, .18, .15 + i * .09, 'square', .07)); }
+}
+function throwNow() {
+  const me = player; if (!started || net.kicked || net.jailed || ride || mini || menuOpen || action || frozenMe() || me.danceT > 0) return;
+  if (me.mode === 'car') return toast('Steig erst aus, dann kannst du werfen (F)');
+  const it = THROW[throwIdx]; if (it.k === 'dance' && !canDance()) { throwIdx = 0; updateThrowHud(); return; }
+  if (throwCd > 0) return; if (it.k === 'dance' && danceCd > 0) return toast(`Tanzbombe lädt noch ${Math.ceil(danceCd)} s`, '#ff3d8b');
+  throwCd = .45; if (it.k === 'dance') danceCd = 15;
+  const fx = Math.sin(me.yaw), fz = Math.cos(me.yaw), sp = it.k === 'dance' ? 13 : 17, r2 = v => Math.round(v * 100) / 100;
+  const d = { k: it.k, id: Math.random().toString(36).slice(2, 10), loc: me.loc, p: [r2(me.pos.x + fx * .6), r2(me.y + 1.55), r2(me.pos.z + fz * .6)], v: [r2(fx * sp), it.k === 'dance' ? 6 : 4.2, r2(fz * sp)], n: net.nick || net.meName || 'Jemand' };
+  spawnProj(d, true); throwSfx('throw'); me.ch.play('jump', 2);
+  if (net.room) { if (net.room.fx) net.room.fx(d); else net.room.emit('fx', d).catch(() => { }); }
+}
+function spawnProj(d, mine) {
+  if (!d || !THROW.some(t => t.k === d.k) || typeof d.id !== 'string' || seenFx.has(d.id)) return; seenFx.add(d.id); if (seenFx.size > 500) seenFx.clear();
+  const p = (Array.isArray(d.p) ? d.p : []).map(Number), v = (Array.isArray(d.v) ? d.v : []).map(Number);
+  if (p.length !== 3 || v.length !== 3 || ![...p, ...v].every(Number.isFinite) || Math.hypot(...v) > 30) return;
+  const m = makeProj(d.k); m.position.set(...p); m.visible = d.loc === player.loc;
+  projs.push({ k: d.k, m, v: new V3(...v), loc: String(d.loc), mine, n: String(d.n || 'Jemand').slice(0, 24), life: 4 });
+}
+function onFx(m) { const d = m.data; if (!d || seenFx.has(d.id)) return; spawnProj(d, false); }
+function explodeDance(pos, from, mine, loc) {
+  burst(pos, 'dance', 70); throwSfx('boom'); const R = 25;
+  for (const p of peds) if (p.ch.root.position.distanceTo(pos) < R && (p.state === 'walk' || p.state === 'dodge')) p.danceT = 10;
+  if (loc === 'out') for (const n of roomNPCs) if (n.root?.position.distanceTo(pos) < R) { n.danceT = 10; }
+  const me = player, mp = me.mode === 'car' ? cars[playerCarIdx].pos : me.pos;
+  if (!mine && loc === me.loc && Math.hypot(mp.x - pos.x, mp.z - pos.z) < R && !ride && !mini) {
+    if (me.mode === 'car') leaveCar(); me.fly = false; me.danceT = 10; action = null; closeMenu();
+    toast(`💃 Tanzbombe von ${from}! Alle tanzen 10 Sekunden!`, '#ff3d8b');
+  } else if (mine) toast('💣 Tanzbombe! Alle in der Nähe tanzen 10 Sekunden', '#ff3d8b');
+}
+function splatMe(k, from) {
+  const el = $('splat'); el.className = k; el.style.transition = 'none'; el.style.opacity = 1; void el.offsetWidth; el.style.transition = 'opacity 1.6s ease-in .5s'; el.style.opacity = 0;
+  toast(k === 'snow' ? `❄️ Schneeball von ${from}!` : `🍟 Chips von ${from}!`, k === 'snow' ? '#e3f0ff' : '#ffd23f'); throwSfx('splat');
+}
+const _pp = new V3();
+function updateThrow(dt) {
+  throwCd = Math.max(0, throwCd - dt); danceCd = Math.max(0, danceCd - dt);
+  const me = player; if (me.danceT > 0) { me.danceT -= dt; if (me.danceT <= 0) toast('Tanzen vorbei!'); }
+  const mp = me.mode === 'car' ? cars[playerCarIdx].pos : me.pos, my = me.mode === 'car' ? cars[playerCarIdx].y + 1 : me.y + 1;
+  for (let i = projs.length - 1; i >= 0; i--) {
+    const q = projs[i]; q.life -= dt; q.v.y -= 14 * dt; q.m.position.addScaledVector(q.v, dt); q.m.rotation.x += dt * 8; q.m.rotation.z += dt * 5; q.m.visible = q.loc === me.loc;
+    if (q.m.userData.fuse) q.m.userData.fuse.visible = Math.sin(performance.now() / 40) > 0;
+    const pos = q.m.position; let hit = q.life <= 0;
+    if (!hit && pos.y <= groundY(pos.x, pos.z, q.loc) + .1) hit = true;
+    if (!hit) { _pp.copy(pos); if (pushOut(_pp, .12, q.loc)) hit = true; }
+    if (!hit && !q.mine && q.loc === me.loc && Math.hypot(pos.x - mp.x, pos.z - mp.z) < (me.mode === 'car' ? 1.9 : .75) && Math.abs(pos.y - my) < 1.2) { hit = true; if (q.k !== 'dance') splatMe(q.k, q.n); }
+    if (!hit && q.loc === 'out') for (const p of peds) { const r = p.ch.root.position; if (Math.hypot(pos.x - r.x, pos.z - r.z) < .7 && pos.y - r.y < 2 && pos.y > r.y) { hit = true; if (q.k !== 'dance' && p.state === 'walk') { p.state = 'dodge'; p.t = 1.2; p.ch.play('jump', 1.6); } break; } }
+    if (!hit) for (const r of net.remotes.values()) { if (!r.foot || !r.ch.root.visible) continue; const rp = r.ch.root.position; if (Math.hypot(pos.x - rp.x, pos.z - rp.z) < .7 && pos.y > rp.y && pos.y - rp.y < 2) { hit = true; if (q.mine && q.k !== 'dance') toast(`Treffer! ${q.k === 'snow' ? '❄️' : '🍟'}`, '#7dffb0'); break; } }
+    if (hit) { if (q.m.visible) burst(pos, q.k, q.k === 'dance' ? 0 : 14); if (q.k === 'dance') explodeDance(pos.clone(), q.n, q.mine, q.loc); scene.remove(q.m); projs.splice(i, 1); }
+  }
+  for (let i = parts.length - 1; i >= 0; i--) { const o = parts[i]; o.life -= dt; o.v.y -= 9 * dt; o.m.position.addScaledVector(o.v, dt); o.m.rotation.x += dt * 6; if (o.m.position.y < groundY(o.m.position.x, o.m.position.z, me.loc) + .03) { o.m.position.y = groundY(o.m.position.x, o.m.position.z, me.loc) + .03; o.v.set(0, 0, 0); } if (o.life <= 0) { scene.remove(o.m); parts.splice(i, 1); } }
+}
+function cycleThrow() { const n = canDance() ? 3 : 2; throwIdx = (throwIdx + 1) % n; updateThrowHud(); }
+function updateThrowHud() { if (THROW[throwIdx].k === 'dance' && !canDance()) throwIdx = 0; const it = THROW[throwIdx]; $('throwHud').innerHTML = `${it.ico} ${it.name} <small>${document.body.classList.contains('touch') ? '' : 'X werfen · R wechseln'}${canDance() ? ' · VIP' : ''}</small>`; }
+function adminVip(k) { const v = net.state.vip ||= []; const i = v.indexOf(k); if (i >= 0) v.splice(i, 1); else v.push(k); broadcastState(); renderAdmin(); toast(i >= 0 ? 'VIP weggenommen' : 'VIP vergeben: Der Spieler hat jetzt die Tanzbombe', '#ffb347'); }
 // ---------------------------------------------------------------- input
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase(); keys[k] = true; keys[e.code] = true;
@@ -1820,6 +1911,8 @@ addEventListener('keydown', e => {
   if (k === 'e' && !action && currentInteract) currentInteract.fn();
   if (k === 't' || (k === 'enter' && !menuOpen)) { e.preventDefault(); openChat(); return; }
   if (k === 'v') toggleMic();
+  if (k === 'x') throwNow();
+  if (k === 'r') cycleThrow();
   if (k === 'm') { audio.muted = !audio.muted; toast(audio.muted ? 'Ton aus' : 'Ton an'); }
   if (k === 'h') $('help').style.display = $('help').style.display === 'none' ? 'block' : 'none';
   if (k === 'c') camFar = !camFar;
@@ -1867,7 +1960,7 @@ function pollPad() {
   const ax = i => { const v = gp.axes[i] || 0; return Math.abs(v) > .35 ? v : 0; }, bt = i => { const b = gp.buttons[i]; return !!b && (b.pressed || b.value > .3); };
   pad.w = bt(7) || ax(1) < 0; pad.s = bt(6) || ax(1) > 0; pad.a = ax(0) < 0 || bt(14); pad.d = ax(0) > 0 || bt(15); pad[' '] = bt(0); pad.shift = bt(10) || bt(5);
   // single presses: B = ein/aus, X = benutzen, Y = Skins, Start = Admin-Panel, Back = Kamera
-  for (const [i, key] of [[1, 'f'], [2, 'e'], [3, 'k'], [9, 'p'], [8, 'c']]) { const now = bt(i); if (now && !padPrev[i]) dispatchEvent(new KeyboardEvent('keydown', { key })); if (!now && padPrev[i]) dispatchEvent(new KeyboardEvent('keyup', { key })); padPrev[i] = now; }
+  for (const [i, key] of [[1, 'f'], [2, 'e'], [3, 'k'], [9, 'p'], [8, 'c'], [4, 'x'], [13, 'r']]) { const now = bt(i); if (now && !padPrev[i]) dispatchEvent(new KeyboardEvent('keydown', { key })); if (!now && padPrev[i]) dispatchEvent(new KeyboardEvent('keyup', { key })); padPrev[i] = now; }
 }
 const K = (...n) => n.some(x => keys[x] || pad[x]);
 
@@ -2071,6 +2164,7 @@ function updatePeds(dt) {
   for (const p of peds) {
     if (p.frozenT > 0) { p.frozenT -= dt; if (p.frozenT <= 0) p.ch.setLook(null, iceOn); continue; }
     const o = ringPoint(p, p.tmp);
+    if (p.danceT > 0 && (p.state === 'walk' || p.state === 'dodge')) { p.danceT -= dt; if (p.ch.anim !== 'dance') p.ch.play('dance', .9 + Math.random() * .3); if (p.danceT <= 0) p.ch.play('walk', p.speed * .8); p.ch.mixer.update(dt); continue; }
     if (p.state === 'walk') {
       p.s += p.dir * p.speed * dt; p.off = damp(p.off, 0, 2, dt);
       for (const c of threats) { const d = c.pos.distanceTo(p.ch.root.position); const sp = c.traffic ? 0 : c.vel.length(); if (d < (c.pickup ? 3.2 : 2.4) && sp > 4) { hitPed(p, c, sp); break; } if (!c.traffic && d < 9 && sp > 5) { p.state = 'dodge'; p.t = 1.4; p.ch.play('jump', 1.2); break; } }
@@ -2094,6 +2188,7 @@ function updatePeds(dt) {
 function updateFoot(dt) {
   const me = player, ch = me.ch;
   if (frozenMe()) { ch.play('idle'); return; }
+  if (me.danceT > 0) { ch.play('dance'); const gy = groundY(me.pos.x, me.pos.z, me.loc); me.vy -= 20 * dt; me.y = Math.max(gy, me.y + me.vy * dt); if (me.y <= gy) me.vy = 0; return; }
   if (action || menuOpen) { ch.play(action ? (action.label === 'Tanzen' ? 'jump' : 'walk') : 'idle', action ? 1.4 : 1); return; }
   if (me.fly) { // admin flight: W/S forward/back, A/D turn, Space up, Q down, Shift fast
     const turn = (K('a', 'arrowleft') ? 1 : 0) - (K('d', 'arrowright') ? 1 : 0), mv = (K('w', 'arrowup') ? 1 : 0) - (K('s', 'arrowdown') ? 1 : 0), up = (K(' ') ? 1 : 0) - (K('q') ? 1 : 0);
@@ -2173,7 +2268,7 @@ function findInteract() {
 // ---------------------------------------------------------------- HUD
 const BARS = [['energy', 'Energie', '#7dffb0'], ['strength', 'Kraft', '#ff7a45'], ['stamina', 'Ausdauer', '#19e3c6'], ['fun', 'Spaß', '#ff3d8b']];
 $('bars').innerHTML = BARS.map(([k, l, c]) => `<div class="bar"><span>${l}</span><i><b id="b_${k}" style="background:${c}"></b></i><span id="t_${k}"></span></div>`).join('');
-$('help').innerHTML = '<kbd>F</kbd>Ein-/Aussteigen <kbd>E</kbd>Benutzen <kbd>Leertaste</kbd>Drift/Springen <kbd>C</kbd>Kamera <kbd>K</kbd>Skin <kbd>M</kbd>Ton <kbd>H</kbd>Hilfe';
+$('help').innerHTML = '<kbd>F</kbd>Ein-/Aussteigen <kbd>E</kbd>Benutzen <kbd>Leertaste</kbd>Drift/Springen <kbd>C</kbd>Kamera <kbd>X</kbd>Werfen <kbd>R</kbd>Wurf wechseln <kbd>K</kbd>Skin <kbd>M</kbd>Ton <kbd>H</kbd>Hilfe';
 const mapCv = $('map'), mg = mapCv.getContext('2d'); let mapBg;
 // detailed minimap: pre-rendered at 2 px per metre, rotates with the player like a sat-nav
 const MAP = { x0: -EXT - 70, z0: -EXT - 70, x1: ISL.x1 + 50, z1: EXT + 70, s: 2 };
@@ -2303,7 +2398,7 @@ function step(dt) {
   else { me.pos.copy(pc.pos); }
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
   if (!net.state.frozen) { updatePeds(dt); for (const n of roomNPCs) n.mixer.update(dt); }
-  updateIce(); updateSea(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
+  updateThrow(dt); updateIce(); updateSea(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
   me.ch.setLook(mySkin(), frozenMe());
   if (coins.length) { const p = me.mode === 'car' ? pc.pos : me.pos; const t2 = performance.now() / 1000;
     for (let k = coins.length - 1; k >= 0; k--) { const c = coins[k]; c.rotation.y = t2 * 2.5 + k; c.position.y = 1.2 + Math.sin(t2 * 3 + k) * .2;
@@ -2373,7 +2468,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;

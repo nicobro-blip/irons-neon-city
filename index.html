@@ -84,7 +84,8 @@ canvas#c{touch-action:none}
 #admin button.warn{background:#7a1f2b}
 .acode{display:grid;grid-template-columns:1fr auto auto;gap:6px;align-items:center;margin-bottom:10px;padding:8px;border:1px solid #ffb347;border-radius:10px;color:#ffb347;font-weight:700}
 .aglob{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}.aglob .aslab{grid-column:1/-1}
-.arow{display:grid;grid-template-columns:1fr repeat(5,auto);gap:5px;align-items:center;padding:6px 0;border-top:1px solid rgba(255,255,255,.12)}
+.arow .anm{flex:1 1 100%}
+.arow{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px 0;border-top:1px solid rgba(255,255,255,.12)}
 .anm{display:grid}.anm small{opacity:.7}
 @media(max-width:700px){#stats{width:180px}#map{width:120px;height:120px}#help{display:none}#mission{top:180px;width:180px}}
 #codePad{position:fixed;inset:0;z-index:60;display:none;place-items:center;background:rgba(8,4,20,.75)}
@@ -104,6 +105,11 @@ canvas#c{touch-action:none}
 @media(max-width:700px){#comm{right:140px}#chat{bottom:230px}}
 body.touch #chat{bottom:240px}
 #scare{position:fixed;inset:0;display:grid;place-items:center;font:900 min(18vw,160px) "Russo One";color:#ff1a1a;text-shadow:0 0 40px #000,0 0 12px #f00;background:radial-gradient(circle,rgba(120,0,0,.25),rgba(0,0,0,.75));opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;z-index:40}
+#throwHud{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);font:700 16px "Barlow Semi Condensed";padding:6px 14px;white-space:nowrap}#throwHud small{opacity:.7;margin-left:6px}
+body.touch #throwHud{bottom:auto;top:62px}
+#splat{position:absolute;inset:0;pointer-events:none;opacity:0}
+#splat.snow{background:radial-gradient(circle at 42% 45%,rgba(255,255,255,.95) 0 9%,rgba(240,248,255,.8) 14%,transparent 24%),radial-gradient(circle at 60% 58%,rgba(255,255,255,.9) 0 5%,transparent 11%),radial-gradient(circle at 33% 62%,rgba(255,255,255,.85) 0 4%,transparent 9%)}
+#splat.chips{background:radial-gradient(circle at 45% 40%,#ffd23f 0 2.5%,transparent 3%),radial-gradient(circle at 55% 52%,#f5b82e 0 3%,transparent 3.5%),radial-gradient(circle at 38% 58%,#ffd23f 0 2%,transparent 2.6%),radial-gradient(circle at 62% 36%,#e9a825 0 2.4%,transparent 3%),radial-gradient(circle at 50% 66%,#ffd23f 0 2.8%,transparent 3.3%),radial-gradient(circle at 30% 45%,#f5b82e 0 2%,transparent 2.5%),radial-gradient(circle at 68% 60%,#ffd23f 0 2.2%,transparent 2.8%)}
 #mini{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);display:none;pointer-events:auto;text-align:center}
 #miniTxt{font:20px "Russo One";padding:10px 18px}#miniQuit{margin-top:6px;font:15px "Russo One";border:0;border-radius:18px;padding:8px 16px;min-height:40px;background:#ff3d8b;color:#fff;cursor:pointer}
 body.aiming canvas#c{cursor:crosshair}
@@ -139,10 +145,14 @@ body.aiming canvas#c{cursor:crosshair}
       <button data-tap="e" class="acc">Benutzen</button>
       <button data-tap="k">Skins</button>
       <button data-tap="c">Kamera</button>
+      <button data-tap="x" class="acc">Werfen</button>
+      <button data-tap="r">Wurf<br>⇄</button>
     </div>
   </div>
   <button id="adminBtn" style="display:none">Admin-Panel (P)</button>
   <div id="frost"></div>
+  <div id="splat"></div>
+  <div id="throwHud" class="panel"></div>
   <div id="frozen" class="panel" style="display:none">Eingefroren vom Chef</div>
   <div id="evbanner" class="panel" style="display:none"></div>
   <div id="admin" class="panel" style="display:none" role="dialog" aria-label="Admin-Panel">
