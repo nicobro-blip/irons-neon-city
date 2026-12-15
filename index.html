@@ -76,7 +76,33 @@ canvas#c{touch-action:none}
 #online{font-size:12px;text-align:center;opacity:.9;max-width:190px;pointer-events:auto;cursor:pointer;text-decoration:underline dotted}
 #dbg{font-size:11px;max-width:190px;margin-top:4px;line-height:1.35;word-break:break-word}
 #adminBtn{position:absolute;left:50%;top:12px;transform:translateX(-50%);pointer-events:auto;font:15px "Russo One";background:#ffb347;color:#1a1030;border:0;border-radius:22px;padding:10px 18px;min-height:44px;cursor:pointer}
+@media(max-width:1350px){#adminBtn{top:64px}}
 #frozen{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);font:28px "Russo One";color:#8ecae6;border:2px solid #8ecae6}
+#elev{position:fixed;inset:0;z-index:40;place-items:center;background:radial-gradient(circle,#2a2433,#08070c);transition:opacity .4s;pointer-events:auto}
+#elev .elbox{text-align:center;border:3px solid #d4a94a;border-radius:18px;padding:22px 46px;background:#0b0a10;box-shadow:0 0 40px rgba(212,169,74,.35)}
+#elevDir{font-size:34px;color:#ffd23f}
+#elevFloor{font:84px "Russo One";color:#ff4040;text-shadow:0 0 18px #ff4040;min-width:2.4ch}
+#elev .elsub{font:600 15px "Barlow Semi Condensed";letter-spacing:.2em;opacity:.8;margin-top:4px}
+#phone{position:absolute;right:12px;top:120px;width:min(330px,92vw);max-height:calc(100vh - 140px);overflow:auto;pointer-events:auto;border:3px solid #2a2a3a;border-radius:28px;background:linear-gradient(160deg,#141428,#0b0b18);padding:10px 14px 16px;box-shadow:0 10px 40px rgba(0,0,0,.6),inset 0 0 0 1px rgba(255,255,255,.08)}
+#phone .ph-top{display:flex;justify-content:space-between;align-items:center;font:600 13px "Barlow Semi Condensed";opacity:.85;margin-bottom:6px}
+#phone .ph-top button{background:none;border:0;color:#fff;font-size:16px;cursor:pointer;padding:2px 6px}
+#phone .ph-title{font:20px "Russo One";color:#19e3c6;margin:2px 0 8px}
+#phone .ph-sec{font:600 14px "Barlow Semi Condensed";opacity:.8;margin:10px 0 6px;letter-spacing:.04em}
+#phone .ph-sec.vip{color:#ffd23f;opacity:1}
+#phone .ph-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#phone .ph-grid button{display:flex;flex-direction:column;align-items:center;gap:3px;border:0;border-radius:16px;background:rgba(255,255,255,.08);color:#fff;font-size:24px;padding:10px 4px;cursor:pointer;min-height:70px}
+#phone .ph-grid button b{font:600 12px "Barlow Semi Condensed"}
+#phone .ph-grid button:hover,#phone .ph-grid button:focus-visible{background:#ff3d8b;outline:none}
+#phone .ph-grid button.ph-vip{background:rgba(255,210,63,.18)}
+#phone .ph-note{font-size:12px;opacity:.7;margin:8px 0 0}
+#phBack{background:none;border:0;color:#19e3c6;font:600 15px "Barlow Semi Condensed";cursor:pointer;padding:4px 0}
+#paper{background:#f3eee2;color:#1d1a16;border-radius:10px;padding:12px 14px;margin-top:6px;font-family:Georgia,serif}
+#paper .pp-mast{font:700 26px Georgia,serif;text-align:center;border-bottom:3px double #1d1a16;padding-bottom:4px;letter-spacing:.02em}
+#paper .pp-date{font-size:11px;text-align:center;margin:4px 0 8px;text-transform:uppercase;letter-spacing:.1em}
+#paper h3{font:700 18px Georgia,serif;margin:10px 0 4px;line-height:1.15}
+#paper h4{font:700 15px Georgia,serif;margin:10px 0 3px}
+#paper p{font-size:13px;line-height:1.4;margin:0 0 6px}
+#paper .pp-box{border-top:1px solid #1d1a16;margin-top:8px;padding-top:6px}
 #admin{position:absolute;right:12px;top:250px;width:min(480px,94vw);max-height:calc(100vh - 270px);overflow:auto;pointer-events:auto;border:2px solid #ffb347}
 #admin h2{font:20px "Russo One";margin:0;color:#ffb347}
 #admin p{margin:4px 0 8px;font-size:14px;opacity:.85}
@@ -140,7 +166,7 @@ body.aiming canvas#c{cursor:crosshair}
   <div id="toasts"></div>
   <div id="mini"><div id="miniTxt" class="panel"></div><button id="miniQuit">Beenden (Esc)</button></div>
   <div id="chat"><div id="chatLog"></div><input id="chatIn" maxlength="200" autocomplete="off" placeholder="Nachricht schreiben, Enter senden"></div>
-  <div id="comm"><button id="chatBtn" title="Textchat (T)">💬 Chat</button><button id="gfxBtn" title="Grafik-Qualität">⚙️</button><button id="micBtn" title="Sprachchat an/aus (V)">🎤 Aus</button></div>
+  <div id="comm"><button id="chatBtn" title="Textchat (T)">💬 Chat</button><button id="phoneBtn" title="Handy (N)">📱</button><button id="gfxBtn" title="Grafik-Qualität">⚙️</button><button id="micBtn" title="Sprachchat an/aus (V)">🎤 Aus</button></div>
   <div id="menu" class="panel" role="dialog"></div>
   <div id="progress" class="panel"><span id="progt"></span><i><b id="progb"></b></i></div>
   <div id="help" class="panel"></div>
@@ -163,6 +189,19 @@ body.aiming canvas#c{cursor:crosshair}
   <div id="throwHud" class="panel"></div>
   <div id="frozen" class="panel" style="display:none">Eingefroren vom Chef</div>
   <div id="evbanner" class="panel" style="display:none"></div>
+  <div id="elev" style="display:none"><div class="elbox"><div id="elevDir">▲</div><div id="elevFloor">EG</div><div class="elsub">VIP TOWER · Fahrstuhl</div></div></div>
+  <div id="phone" class="panel" style="display:none" role="dialog" aria-label="Handy">
+    <div class="ph-top"><span id="phClock">20:15</span><span>📶 NeonNet</span><button id="phClose" aria-label="Schließen">✕</button></div>
+    <div id="phHome">
+      <div class="ph-title">📱 Mein Handy</div>
+      <div class="ph-sec">📍 Teleport</div>
+      <div class="ph-grid"><button data-ptp="city">🏙️<b>Stadt</b></button><button data-ptp="beach">🌊<b>Promenade</b></button><button data-ptp="island">🏝️<b>Insel</b></button><button data-ptp="park">🎢<b>Freizeitpark</b></button><button data-ptp="parkour" class="ph-park">🏃<b>Parcours</b></button><button data-ptp="vip" class="ph-vip">⭐<b>VIP-Lounge</b></button></div>
+      <div class="ph-sec">📰 Apps</div>
+      <div class="ph-grid"><button id="phPaper">📰<b>Zeitung</b></button></div>
+      <div id="phVipBox"><div class="ph-sec vip">⭐ VIP-Panel</div><div class="ph-grid"><button id="phFly">🕊️<b>Fliegen an</b></button><button id="phDance">💃<b>Tanzbombe</b></button></div><p class="ph-note">Fliegen: Leertaste hoch, Q runter, Shift schnell. Taste G schaltet um.</p></div>
+    </div>
+    <div id="phPaperView" style="display:none"><button id="phBack">‹ Zurück</button><div id="paper"></div></div>
+  </div>
   <div id="admin" class="panel" style="display:none" role="dialog" aria-label="Admin-Panel">
     <div class="ahead"><h2>Admin-Panel</h2><button id="aClose" aria-label="Schließen">✕</button></div>
     <p id="aStatus"></p>

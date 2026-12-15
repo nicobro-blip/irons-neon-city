@@ -377,6 +377,7 @@ const SHOPS = [
   { id: 'gym', name: 'POWER GYM', sub: 'Fitness · 24/7', block: [-1, -1], side: [0, 1], cells: 3, h: 10, wall: '#e9e4dc', accent: '#e4572e', sign: ['#16161d', '#ff7a45'], icon: 'G' },
   { id: 'disco', name: 'NEON CLUB', sub: 'Disco · Bar', block: [0, -1], side: [0, 1], cells: 3, h: 9, wall: '#2a1846', accent: '#ff3d8b', sign: ['#140822', '#ff3d8b'], neon: true, icon: 'D' },
   { id: 'kiosk', name: 'KIOSK 24', sub: 'Snacks · Getränke', block: [-1, 0], side: [0, -1], cells: 1, h: 6, wall: '#f1e3c6', accent: '#2a9d8f', sign: ['#2a9d8f', '#ffffff'], icon: 'K' },
+  { id: 'vip', name: 'VIP TOWER', sub: 'Lounge · Arcade · 42. Etage', block: [1, -1], side: [0, 1], cells: 3, h: 30, wall: '#15121f', accent: '#ffd23f', sign: ['#0d0a16', '#ffd23f'], neon: true, icon: 'V' },
   { id: 'bank', name: 'STADTBANK', sub: 'Seit 1898', block: [0, 0], side: [0, -1], cells: 3, h: 14, wall: '#d9d4c7', accent: '#1d3557', sign: ['#1d3557', '#f1d18a'], bank: true, icon: 'B' },
 ];
 const GAS_BLOCK = [1, 0];
@@ -497,7 +498,7 @@ function buildShop(shop, i, j) {
   addBoxC('out', row.x, row.z, hx, hz);
   const door = row.clone().addScaledVector(n, D / 2 + 2.2);
   shopDoors[shop.id] = { pos: door, n };
-  interacts.push({ loc: 'out', pos: door, r: 2.6, label: `${shop.name} betreten`, fn: () => enterShop(shop.id) });
+  interacts.push({ loc: 'out', pos: door, r: 2.6, label: shop.id === 'vip' ? 'Fahrstuhl zur VIP-Lounge (nur VIPs)' : `${shop.name} betreten`, fn: () => shop.id === 'vip' ? vipEnter() : enterShop(shop.id) });
 }
 
 const pumps = [];
@@ -925,6 +926,148 @@ function updateSea(dt) {
   if (ripple.visible) { ripple.position.set(me.pos.x, WATER_Y + .03, me.pos.z); const s = 1 + (t * 1.5 % 1) * .8; ripple.scale.set(s, s, s); ripple.material.opacity = .55 - (t * 1.5 % 1) * .4; }
 }
 
+
+// ---------------------------------------------------------------- VIP lounge (42nd floor of the VIP tower): elevator, couches, bar, arcade
+const ARCADE = [
+  { id: 'race', name: 'NEON RUSH', sub: 'Autorennen', col: '#19e3c6' },
+  { id: 'snake', name: 'NEON SNAKE', sub: 'Schlange', col: '#7dffb0' },
+  { id: 'maze', name: 'MAMPF-LABYRINTH', sub: 'Punkte futtern', col: '#ffd23f' },
+  { id: 'ufo', name: 'UFO-ALARM', sub: 'Weltraum-Abwehr', col: '#ff3d8b' },
+  { id: 'pinball', name: 'NEON FLIPPER', sub: 'Flipper', col: '#b66bff' },
+  { id: 'pool', name: 'LOUNGE BILLARD', sub: 'Billard', col: '#3ddc84' },
+];
+let arcadeMod = null, arcadeOn = false;
+async function playArcade(id) {
+  if (arcadeOn) return; arcadeOn = true; closeMenu(); for (const k in keys) keys[k] = false;
+  try { arcadeMod ||= await import('./arcade.js'); } catch (e) { arcadeOn = false; return toast('Automat startet nicht: ' + e.message, '#ff6b6b'); }
+  const g = ARCADE.find(a => a.id === id);
+  arcadeMod.openArcade(id, { name: g.name, col: g.col, best: +(localStorage.getItem('inc-arc-' + id) || 0), muted: () => audio.muted,
+    onExit: score => { arcadeOn = false; const b = +(localStorage.getItem('inc-arc-' + id) || 0); if (score > b) { try { localStorage.setItem('inc-arc-' + id, score); } catch (e) { } if (score > 0) toast(`🏆 Neuer Rekord in ${g.name}: ${score}`, g.col); } if (score > 0) { stats.fun = Math.min(100, stats.fun + 10); } } });
+}
+function elevator(text, done) {
+  const el = $('elev'); el.style.display = 'grid'; el.style.opacity = 1; let f = text === 'up' ? 0 : 42; const t0 = performance.now();
+  $('elevDir').textContent = text === 'up' ? '▲' : '▼'; 
+  const tick = () => { const k = Math.min(1, (performance.now() - t0) / 1900); f = Math.round(text === 'up' ? 42 * k * k : 42 * (1 - k) * (1 - k)); $('elevFloor').textContent = f === 0 ? 'EG' : f; if (k < 1) requestAnimationFrame(tick); else { sfx('ding'); setTimeout(() => { done(); setTimeout(() => { el.style.opacity = 0; setTimeout(() => el.style.display = 'none', 400); }, 300); }, 250); } };
+  requestAnimationFrame(tick);
+}
+function vipEnter() {
+  if (!(net.admin || isVip())) return toast('⭐ Der VIP TOWER ist nur für VIPs. VIP bekommst du vom Chef oder einem Admin.', '#ffd23f');
+  if (net.jailed) return; leaveCar(); player.outsidePos = { pos: shopDoors.vip.pos.clone(), yaw: Math.atan2(shopDoors.vip.n.x, shopDoors.vip.n.z) };
+  elevator('up', () => { const r = rooms.vip; applyLocation('vip'); player.pos.copy(r.spawn); player.yaw = Math.PI; camYaw = player.yaw; toast('⭐ Willkommen in der VIP-Lounge, 42. Etage', '#ffd23f'); });
+}
+function vipLeave() { elevator('down', () => { applyLocation('out'); player.pos.copy(player.outsidePos.pos); player.yaw = player.outsidePos.yaw; camYaw = player.yaw; }); }
+function cabinetScreen(a) {
+  return canvasTex(512, 400, (g, w, h) => {
+    g.fillStyle = '#05040c'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = a.col; g.globalAlpha = .25; for (let y = 0; y < h; y += 4) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); } g.globalAlpha = 1;
+    const c = a.col; g.fillStyle = c; g.strokeStyle = c; g.lineWidth = 4;
+    if (a.id === 'race') { g.beginPath(); g.moveTo(w * .42, 120); g.lineTo(w * .1, h); g.moveTo(w * .58, 120); g.lineTo(w * .9, h); g.stroke(); for (let k = 0; k < 5; k++) g.fillRect(w / 2 - 4, 150 + k * 50, 8, 26); g.fillStyle = '#ff3d8b'; g.fillRect(w / 2 - 30, h - 90, 60, 70); }
+    if (a.id === 'snake') { const pts = [[3, 8], [4, 8], [5, 8], [6, 8], [6, 7], [6, 6], [7, 6], [8, 6], [9, 6]]; for (const [x, y] of pts) g.fillRect(x * 36 + 40, y * 36 - 20, 32, 32); g.fillStyle = '#ff3d8b'; g.beginPath(); g.arc(13 * 36 + 56, 6 * 36 - 4, 14, 0, 7); g.fill(); }
+    if (a.id === 'maze') { g.strokeStyle = '#4d5bff'; g.lineWidth = 6; g.strokeRect(30, 110, w - 60, h - 140); g.strokeRect(110, 180, 110, 60); g.strokeRect(w - 220, 180, 110, 60); g.fillStyle = '#ffd23f'; for (let k = 0; k < 10; k++) { g.beginPath(); g.arc(70 + k * 40, h - 60, 5, 0, 7); g.fill(); } g.beginPath(); g.arc(w / 2, 300, 24, 0, 7); g.fill(); g.fillStyle = '#ff3d8b'; g.fillRect(140, 280, 36, 36); g.fillStyle = '#19e3c6'; g.fillRect(w - 180, 280, 36, 36); }
+    if (a.id === 'ufo') { for (let k = 0; k < 5; k++) { const x = 70 + k * 90, y = 150 + Math.sin(k) * 30; g.beginPath(); g.ellipse(x, y, 32, 11, 0, 0, 7); g.fill(); g.beginPath(); g.arc(x, y - 8, 12, Math.PI, 0); g.fill(); } g.fillStyle = '#19e3c6'; g.fillRect(w / 2 - 26, h - 50, 52, 20); g.fillRect(w / 2 - 5, h - 66, 10, 18); g.fillRect(w / 2 - 2, 240, 4, 30); }
+    if (a.id === 'pinball') { g.beginPath(); g.arc(w / 2, 200, 28, 0, 7); g.stroke(); g.beginPath(); g.arc(150, 170, 22, 0, 7); g.stroke(); g.beginPath(); g.arc(w - 150, 170, 22, 0, 7); g.stroke(); g.lineWidth = 10; g.beginPath(); g.moveTo(140, h - 40); g.lineTo(220, h - 20); g.moveTo(w - 140, h - 40); g.lineTo(w - 220, h - 20); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(300, 290, 10, 0, 7); g.fill(); }
+    if (a.id === 'pool') { g.fillStyle = '#0d5c3a'; g.fillRect(40, 120, w - 80, h - 150); g.fillStyle = '#fff'; g.beginPath(); g.arc(150, 260, 11, 0, 7); g.fill(); const cols = ['#ffd23f', '#1d4ed8', '#dc2626', '#7c3aed', '#f97316', '#16a34a', '#111']; let k = 0; for (let row = 0; row < 3; row++) for (let i = 0; i <= row; i++) { g.fillStyle = cols[k++ % 7]; g.beginPath(); g.arc(330 + row * 20, 260 - row * 11 + i * 22, 10, 0, 7); g.fill(); } }
+    g.textAlign = 'center'; g.font = '44px "Russo One", Impact'; g.shadowColor = c; g.shadowBlur = 16; g.fillStyle = '#fff'; g.fillText(a.name, w / 2, 62); g.shadowBlur = 0;
+    g.font = '600 24px "Barlow Semi Condensed"'; g.fillStyle = c; g.fillText('DRÜCKE E ZUM SPIELEN', w / 2, 96);
+  });
+}
+function cabinet(r, a, x, z, yaw) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = yaw; r.g.add(g);
+  const body = mat('#16131f', { roughness: .45, metalness: .3 }), trim = mat(a.col, { emissive: a.col, emissiveIntensity: 1.6 });
+  box(1.4, 1.1, .9, body, 0, .55, 0, g); box(1.4, 1.2, .55, body, 0, 1.7, -.18, g); box(1.4, .5, .75, body, 0, 2.5, -.1, g);
+  box(1.46, .05, .95, trim, 0, 1.12, 0, g); for (const sx of [-.72, .72]) box(.04, 2.7, .96, trim, sx, 1.38, -.02, g);
+  const pnl = box(1.3, .08, .5, mat('#0d0b14'), 0, 1.18, .25, g); pnl.rotation.x = -.15;
+  for (const [bx, bc] of [[-.3, '#ff3d8b'], [.1, '#ffd23f'], [.32, '#19e3c6']]) cyl(.06, .06, .06, mat(bc, { emissive: bc, emissiveIntensity: 1.2 }), bx, 1.25, .28, g, 10);
+  cyl(.03, .03, .22, mat('#222'), -.45, 1.3, .25, g, 8); const knob = new THREE.Mesh(new THREE.SphereGeometry(.07, 12, 8), mat('#e11d48')); knob.position.set(-.45, 1.43, .25); g.add(knob);
+  const sm = new THREE.MeshBasicMaterial({ map: cabinetScreen(a), toneMapped: false }); const scr = new THREE.Mesh(new THREE.PlaneGeometry(1.15, .9), sm); scr.position.set(0, 1.78, .1); scr.rotation.x = -.18; g.add(scr);
+  const mq = new THREE.MeshStandardMaterial({ map: signTex(a.name, null, '#0d0a16', a.col, true), emissive: '#ffffff', emissiveIntensity: .9 }); mq.emissiveMap = mq.map;
+  const marq = new THREE.Mesh(new THREE.PlaneGeometry(1.3, .34), mq); marq.position.set(0, 2.55, .29); g.add(marq);
+  const wp = at(r, x, z); addBoxC('vip', wp.x, wp.z, .8, .65);
+  interacts.push({ loc: 'vip', pos: at(r, x + Math.sin(yaw) * 1.3, z + Math.cos(yaw) * 1.3), r: 1.4, label: `${a.name} spielen (${a.sub})`, fn: () => playArcade(a.id) });
+}
+function sofa(r, x, z, len, yaw, col) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = yaw; r.g.add(g);
+  const vel = new THREE.MeshPhysicalMaterial({ color: col, roughness: .9, sheen: 1, sheenColor: new THREE.Color('#ffffff'), sheenRoughness: .5 }), gold = mat('#d4a94a', { metalness: 1, roughness: .3 });
+  box(len, .45, 1.1, vel, 0, .42, 0, g); box(len, .8, .3, vel, 0, .95, -.42, g); for (const sx of [-1, 1]) box(.28, .7, 1.1, vel, sx * (len / 2 + .14), .55, 0, g);
+  box(len + .6, .1, 1.15, gold, 0, .15, 0, g); for (let k = 0; k < Math.round(len / 1.1); k++) box(len / Math.round(len / 1.1) - .08, .14, .9, vel, -len / 2 + (k + .5) * len / Math.round(len / 1.1), .71, .06, g);
+  const wp = at(r, x, z), c = Math.abs(Math.cos(yaw)) > .5; addBoxC('vip', wp.x, wp.z, c ? len / 2 + .3 : .6, c ? .6 : len / 2 + .3);
+  interacts.push({ loc: 'vip', pos: at(r, x + Math.sin(yaw) * 1.3, z + Math.cos(yaw) * 1.3), r: 1.6, label: 'Hinsetzen und chillen', fn: () => { stats.fun = Math.min(100, stats.fun + 12); stats.energy = Math.min(100, stats.energy + 6); toast('😌 Gemütlich hier oben. Spaß +12, Energie +6', '#ffd23f'); } });
+}
+function skylineTex() {
+  return canvasTex(2048, 512, (g, w, h) => {
+    const sky = g.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, '#05061a'); sky.addColorStop(.6, '#1a1040'); sky.addColorStop(1, '#3b1d5c'); g.fillStyle = sky; g.fillRect(0, 0, w, h);
+    const rr = hashRng('skyline'); g.fillStyle = '#fff'; for (let k = 0; k < 160; k++) { g.globalAlpha = .3 + rr() * .7; g.fillRect(rr() * w, rr() * h * .45, 2, 2); } g.globalAlpha = 1;
+    g.fillStyle = '#f5f0d8'; g.beginPath(); g.arc(w * .8, 90, 38, 0, 7); g.fill();
+    for (let layer = 0; layer < 2; layer++) { let x = 0; while (x < w) { const bw = 40 + rr() * 90, bh = (layer ? 120 : 200) + rr() * (layer ? 160 : 220); g.fillStyle = layer ? '#0b0a18' : '#141230'; g.fillRect(x, h - bh, bw, bh);
+      for (let wy = h - bh + 10; wy < h - 8; wy += 14) for (let wx = x + 6; wx < x + bw - 8; wx += 12) if (rr() < (layer ? .45 : .25)) { g.fillStyle = pick(['#ffd88a', '#ffe9b8', '#9fd8ff', '#ff9ecb']); g.globalAlpha = layer ? .9 : .5; g.fillRect(wx, wy, 6, 8); g.globalAlpha = 1; }
+      if (layer && rr() < .15) { g.fillStyle = pick(['#ff3d8b', '#19e3c6', '#ffd23f']); g.fillRect(x + 4, h - bh - 6, bw - 8, 5); } x += bw + 2; } }
+  });
+}
+function buildVipLounge() {
+  const W = 32, D = 26, H = 6.5;
+  const floor = new THREE.MeshPhysicalMaterial({ color: '#2c2433', roughness: .3, metalness: .1, clearcoat: 1, clearcoatRoughness: .15 });
+  const r = room('vip', 8, W, D, H, floor, new THREE.MeshStandardMaterial({ color: '#221a30', side: THREE.BackSide, roughness: .8 }), [[0, 5.8, -2, '#ffd9a0', 170], [-10, 5.5, 4, '#c98bff', 120], [9, 5.5, -5, '#7af0e0', 110]], true);
+  const gold = mat('#d4a94a', { metalness: 1, roughness: .28 }), neon = c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 2.4 });
+  // panorama window with the night skyline
+  const sk = new THREE.Mesh(new THREE.PlaneGeometry(W - 1, 4.6), new THREE.MeshBasicMaterial({ map: skylineTex(), toneMapped: false })); sk.position.set(0, 3.4, -D / 2 + .06); r.g.add(sk);
+  for (let x = -W / 2 + .5; x <= W / 2 - .5; x += 3.875) box(.14, 4.8, .14, mat('#0a0a0e', { metalness: .8, roughness: .3 }), x, 3.4, -D / 2 + .12, r.g);
+  box(W, .14, .2, mat('#0a0a0e', { metalness: .8 }), 0, 1.06, -D / 2 + .12, r.g); box(W, .14, .2, mat('#0a0a0e', { metalness: .8 }), 0, 5.74, -D / 2 + .12, r.g);
+  // neon ceiling lines and wall strips
+  for (const [c, z] of [['#ff3d8b', -6], ['#19e3c6', 0], ['#b66bff', 6]]) box(W - 4, .06, .06, neon(c), 0, H - .08, z, r.g);
+  for (const sx of [-1, 1]) box(.06, .06, D - 2, neon('#ffd23f'), sx * (W / 2 - .06), .25, 0, r.g);
+  const sign = new THREE.MeshStandardMaterial({ map: signTex('VIP LOUNGE', '42. Etage · Members only', '#0d0a16', '#ffd23f', true), emissive: '#ffffff', emissiveIntensity: .9 }); sign.emissiveMap = sign.map;
+  const sg = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.5), sign); sg.position.set(-W / 2 + .07, 4.2, 2); sg.rotation.y = Math.PI / 2; r.g.add(sg);
+  // elevator at the entrance wall
+  const steel = mat('#b9bcc4', { metalness: 1, roughness: .22 });
+  box(4.2, 4.4, .3, gold, 0, 2.2, D / 2 - .12, r.g); for (const sx of [-.76, .76]) box(1.48, 3.5, .1, steel, sx, 1.76, D / 2 - .3, r.g);
+  const ind = new THREE.Mesh(new THREE.PlaneGeometry(1.2, .35), new THREE.MeshBasicMaterial({ map: signTex('42 ▲', null, '#0a0a0a', '#ff4040', true), toneMapped: false })); ind.position.set(0, 4.0, D / 2 - .29); ind.rotation.y = Math.PI; r.g.add(ind);
+  box(.25, .4, .08, mat('#222'), 2.4, 1.3, D / 2 - .3, r.g); cyl(.06, .06, .05, neon('#ffd23f'), 2.4, 1.3, D / 2 - .36, r.g, 10).rotation.x = Math.PI / 2;
+  interacts.push({ loc: 'vip', pos: at(r, 0, D / 2 - 1.4), r: 2.2, label: 'Fahrstuhl nach unten', fn: vipLeave });
+  // lounge corner: rug, sofas, armchairs, coffee table
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(4.6, 48), mat('#3a1550', { roughness: 1 })); rug.rotation.x = -Math.PI / 2; rug.position.set(-10, .012, 3.5); r.g.add(rug);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(4.5, 4.62, 64), neon('#ffd23f')); ring.rotation.x = -Math.PI / 2; ring.position.set(-10, .015, 3.5); r.g.add(ring);
+  sofa(r, -10, -.2, 4.4, 0, '#5b1f86'); sofa(r, -14.6, 3.6, 3.3, Math.PI / 2, '#5b1f86'); sofa(r, -6.4, 4.6, 1.2, -Math.PI / 2, '#8a2a5c'); sofa(r, -10, 7.4, 1.2, Math.PI, '#8a2a5c');
+  const tbl = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, .08, 40), new THREE.MeshPhysicalMaterial({ color: '#111', roughness: .05, metalness: .2, clearcoat: 1 })); tbl.position.set(-10, .5, 3.6); r.g.add(tbl); cyl(.25, .4, .46, gold, -10, .23, 3.6, r.g);
+  { const wp = at(r, -10, 3.6); addBoxC('vip', wp.x, wp.z, 1.1, 1.1); }
+  for (const [bx, bc] of [[-10.4, '#19e3c6'], [-9.6, '#ff3d8b']]) cyl(.08, .06, .28, new THREE.MeshPhysicalMaterial({ color: bc, transmission: .6, roughness: .1, emissive: bc, emissiveIntensity: .5 }), bx, .68, 3.5, r.g, 12);
+  for (const [px, pz] of [[-15, -2.2], [-15, 9.5]]) { cyl(.45, .35, .9, gold, px, .45, pz, r.g); const pl = new THREE.Mesh(new THREE.IcosahedronGeometry(.9, 1), mat('#1f6b3a', { roughness: .9, flatShading: true })); pl.position.set(px, 1.5, pz); pl.scale.y = 1.4; r.g.add(pl); }
+  // bar on the right
+  rb(r, 1.2, 1.15, 10, mat('#0d0b14', { roughness: .3, metalness: .4 }), 13, .58, 4); box(1.4, .08, 10.2, gold, 13, 1.18, 4, r.g); box(.05, .05, 10, neon('#19e3c6'), 12.38, .3, 4, r.g);
+  rb(r, .5, 3.2, 11, mat('#120f1a'), W / 2 - .3, 1.6, 4, false);
+  for (let k = 0; k < 14; k++) cyl(.07, .07, .42, new THREE.MeshPhysicalMaterial({ color: pick(['#ffd23f', '#19e3c6', '#ff3d8b', '#7dffb0', '#b66bff']), transmission: .5, roughness: .1, emissive: pick(['#ffd23f', '#19e3c6', '#ff3d8b']), emissiveIntensity: .6 }), W / 2 - .45, 2.1 + (k % 2) * .7, -.4 + (k >> 1) * 1.2, r.g, 10);
+  for (let k = 0; k < 4; k++) { const z = .5 + k * 2.2; cyl(.04, .04, .9, gold, 11.6, .45, z, r.g, 8); cyl(.3, .3, .1, mat('#5b1f86'), 11.6, .95, z, r.g, 18); }
+  npcAt(r, 14.2, 4, -Math.PI / 2, 'idle', '#111');
+  interacts.push({ loc: 'vip', pos: at(r, 11, 4), r: 2.6, label: 'VIP-Bar', fn: () => openMenu('VIP-Bar', 'Für VIPs alles aufs Haus.', [['Goldener Mocktail', 0, () => { stats.fun = Math.min(100, stats.fun + 15); toast('Edel! Spaß +15', '#ffd23f'); }], ['Neon-Smoothie', 0, () => eat(25, 'Neon-Smoothie')], ['Espresso', 0, () => eat(15, 'Espresso')], ['Häppchen-Platte', 0, () => eat(35, 'Häppchen-Platte')]]) });
+  // arcade row in front of the window + pinball + pool table
+  ARCADE.slice(0, 4).forEach((a, k) => cabinet(r, a, -9.5 + k * 2.4, -D / 2 + 1.4, 0));
+  { // pinball machine
+    const a = ARCADE[4], g = new THREE.Group(); g.position.set(1.8, 0, -D / 2 + 1.9); r.g.add(g);
+    const body = mat('#16131f', { roughness: .4, metalness: .3 });
+    for (const sx of [-.4, .4]) for (const sz of [-.9, .9]) cyl(.05, .05, .9, mat('#888', { metalness: 1 }), sx, .45, sz, g, 8);
+    const tb = box(.95, .3, 2.2, body, 0, 1.05, 0, g); tb.rotation.x = .08;
+    const pf = new THREE.Mesh(new THREE.PlaneGeometry(.85, 2.05), new THREE.MeshBasicMaterial({ map: cabinetScreen(a), toneMapped: false })); pf.rotation.x = -Math.PI / 2 + .08; pf.position.set(0, 1.21, 0); g.add(pf);
+    box(.95, 1, .15, body, 0, 1.7, -1.05, g); const mq = new THREE.MeshStandardMaterial({ map: signTex(a.name, null, '#0d0a16', a.col, true), emissive: '#fff', emissiveIntensity: .9 }); mq.emissiveMap = mq.map;
+    const bb = new THREE.Mesh(new THREE.PlaneGeometry(.9, .9), mq); bb.position.set(0, 1.75, -.97); g.add(bb);
+    const wp = at(r, 1.8, -D / 2 + 1.9); addBoxC('vip', wp.x, wp.z, .6, 1.2);
+    interacts.push({ loc: 'vip', pos: at(r, 1.8, -D / 2 + 3.6), r: 1.4, label: `${a.name} spielen`, fn: () => playArcade(a.id) });
+  }
+  { // pool table
+    const a = ARCADE[5], g = new THREE.Group(); g.position.set(4, 0, -1.5); r.g.add(g);
+    const wood = mat('#3b2414', { roughness: .45 }), felt = mat('#0f6b45', { roughness: 1 });
+    box(4.6, .3, 2.6, wood, 0, .85, 0, g); box(4.2, .02, 2.2, felt, 0, 1.01, 0, g);
+    for (const sx of [-1, 1]) { box(4.6, .16, .2, wood, 0, 1.08, sx * 1.2, g); box(.2, .16, 2.6, wood, sx * 2.2, 1.08, 0, g); }
+    for (const sx of [-1.9, 1.9]) for (const sz of [-.9, .9]) box(.3, .75, .3, wood, sx, .38, sz, g);
+    const cols = ['#ffd23f', '#1d4ed8', '#dc2626', '#7c3aed', '#f97316', '#16a34a', '#111']; let k = 0;
+    for (let row = 0; row < 4; row++) for (let i = 0; i <= row; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(.055, 14, 10), new THREE.MeshPhysicalMaterial({ color: cols[k++ % 7], roughness: .1, clearcoat: 1 })); b.position.set(.9 + row * .1, 1.075, -row * .058 + i * .116); g.add(b); }
+    const cue = new THREE.Mesh(new THREE.SphereGeometry(.055, 14, 10), new THREE.MeshPhysicalMaterial({ color: '#f5f2ea', roughness: .1, clearcoat: 1 })); cue.position.set(-1, 1.075, 0); g.add(cue);
+    const stick = cyl(.012, .022, 1.5, mat('#c9a26a'), -1.85, 1.15, .1, g, 8); stick.rotation.z = Math.PI / 2 - .08;
+    const lamp = box(3, .12, .6, mat('#0f3d2a', { emissive: '#ffe9b8', emissiveIntensity: .4 }), 0, 3.4, 0, g); cyl(.01, .01, 3, mat('#222'), 0, 4.95, 0, g, 4);
+    const wp = at(r, 4, -1.5); addBoxC('vip', wp.x, wp.z, 2.4, 1.4);
+    interacts.push({ loc: 'vip', pos: at(r, 4, .8), r: 2, label: `${a.name} spielen`, fn: () => playArcade(a.id) });
+  }
+  npcAt(r, -9, 1.4, Math.PI, 'idle', '#ffd23f'); npcAt(r, 6.5, 1.2, Math.PI * .8, 'idle', '#b66bff');
+}
+
 // ---------------------------------------------------------------- amusement park on the island: rides & mini games
 let ride = null, mini = null, camOverride = null, flMon1, flMon2;
 const rides = {}; const spinners = [];
@@ -933,6 +1076,7 @@ function sfx(kind) {
   const ctx = audio.ctx; if (!ctx || audio.muted) return; const t = ctx.currentTime;
   if (kind === 'scream') { const s = ctx.createBufferSource(); s.buffer = audio.noise; const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 6; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(2600, t + .35); f.frequency.exponentialRampToValueAtTime(700, t + 1.2); const g = ctx.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.9, t + .05); g.gain.exponentialRampToValueAtTime(.001, t + 1.3); s.connect(f).connect(g).connect(ctx.destination); s.start(t); s.stop(t + 1.4); note(t, 'sawtooth', 70, 1.2, .5, 40); }
   else if (kind === 'splash') { const s = ctx.createBufferSource(); s.buffer = audio.noise; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(3000, t); f.frequency.exponentialRampToValueAtTime(300, t + 1); const g = ctx.createGain(); g.gain.setValueAtTime(.7, t); g.gain.exponentialRampToValueAtTime(.001, t + 1.1); s.connect(f).connect(g).connect(ctx.destination); s.start(t); s.stop(t + 1.2); }
+  else if (kind === 'ding') { note(t, 'sine', 1318, .6, .22); note(t + .28, 'sine', 1046, .8, .22); }
   else if (kind === 'pling') { note(t, 'triangle', 1320, .15, .25); note(t + .07, 'triangle', 1760, .2, .2); }
   else if (kind === 'thunk') note(t, 'square', 140, .12, .25, 60);
   else if (kind === 'swoosh') { const s = ctx.createBufferSource(); s.buffer = audio.noise; const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 1800; const g = ctx.createGain(); g.gain.setValueAtTime(.25, t); g.gain.exponentialRampToValueAtTime(.001, t + .4); s.connect(f).connect(g).connect(ctx.destination); s.start(t); s.stop(t + .45); }
@@ -1571,7 +1715,7 @@ function enterShop(id) {
   const r = rooms[id]; if (!r || net.jailed) return;
   fade(() => {
     applyLocation(id); player.pos.copy(r.spawn); player.yaw = Math.PI; camYaw = player.yaw;
-    toast(({ gym: 'Willkommen im Power Gym', disco: 'Willkommen im Neon Club', kiosk: 'Kiosk 24 – immer offen', bank: 'Stadtbank – Guten Tag!', tanke: 'TANKE-Shop', villa: 'Willkommen in der Chefvilla, Chef!' })[id]);
+    toast(({ gym: 'Willkommen im Power Gym', disco: 'Willkommen im Neon Club', kiosk: 'Kiosk 24 – immer offen', bank: 'Stadtbank – Guten Tag!', tanke: 'TANKE-Shop', villa: 'Willkommen in der Chefvilla, Chef!', vip: '⭐ Willkommen in der VIP-Lounge, 42. Etage' })[id]);
   });
 }
 function exitShop() {
@@ -1872,7 +2016,7 @@ function applyAdminState(d) {
   if (!d || typeof d !== 'object') return;
   const st = { auto: !!d.auto, event: ['gold', 'neon', 'winter'].includes(d.event) ? d.event : null, es: Number.isFinite(+d.es) ? +d.es : 1, skin: SKINS[d.skin] ? d.skin : null, frozen: !!d.frozen, jail: Array.isArray(d.jail) ? d.jail.filter(x => typeof x === 'string') : [], kick: Array.isArray(d.kick) ? d.kick.filter(x => typeof x === 'string') : [], vip: Array.isArray(d.vip) ? d.vip.filter(x => typeof x === 'string').slice(0, 100) : [], tod: ['morning', 'day', 'sunset', 'night'].includes(d.tod) ? d.tod : null, weather: ['rain', 'clear'].includes(d.weather) ? d.weather : null };
   const wasVip = isVip(), wasFrozen = net.state.frozen, oldSkin = net.state.skin; net.state = st; setEvent(st.event, st.es);
-  if (isVip() !== wasVip) { if (isVip()) toast('⭐ Du bist jetzt VIP! Du hast die Tanzbombe: mit R auswählen, mit X werfen.', '#ffd23f'); else toast('Dein VIP wurde weggenommen.', '#ff6b6b'); updateThrowHud(); }
+  if (isVip() !== wasVip) { if (isVip()) toast('⭐ Du bist jetzt VIP! Du hast die Tanzbombe: mit R auswählen, mit X werfen.', '#ffd23f'); else { toast('Dein VIP wurde weggenommen.', '#ff6b6b'); if (!net.admin) { player.fly = false; player.vy = 0; if (player.loc === 'vip') { applyLocation('out'); player.pos.copy(shopDoors.bank.pos); } } } updateThrowHud(); renderPhone(); }
   if (!net.admin && st.skin !== oldSkin) toast(st.skin ? `Der Chef hat allen den Skin „${SKIN_NAMES[st.skin]}“ gegeben` : 'Ihr könnt eure Skins wieder selbst wählen');
   if (!net.admin && st.frozen !== wasFrozen) toast(st.frozen ? 'Der Chef hat alle eingefroren!' : 'Ihr seid wieder aufgetaut.', '#8ecae6');
   if (net.coAdmin && st.kick.some(isMe) && !net.kicked) { kickMe(); return; }
@@ -1907,7 +2051,7 @@ function kickMe() {
   $('kicked').style.display = 'grid';
 }
 function toggleFly() {
-  if (!net.admin) return; if (player.mode === 'car') leaveCar();
+  if (!net.admin && !isVip()) return; if (net.jailed || frozenMe()) return; if (player.mode === 'car') leaveCar();
   player.fly = !player.fly; if (!player.fly) { player.vy = 0; }
   toast(player.fly ? 'Fliegen an: Leertaste hoch, Q runter, Shift schnell' : 'Fliegen aus', '#19e3c6'); if (adminOpen) renderAdmin();
 }
@@ -1957,6 +2101,66 @@ function teleportSpot(k) {
   fade(() => { if (player.loc === 'out' && loc !== 'out') player.outsidePos = { pos: player.pos.clone(), yaw: player.yaw }; applyLocation(loc); player.pos.copy(pos); player.y = loc === 'out' ? Math.max(0, groundY(pos.x, pos.z, 'out')) : 0; player.vy = 0; camYaw = player.yaw; });
 }
 document.querySelectorAll('[data-tp]').forEach(b => b.onclick = () => teleportSpot(b.dataset.tp));
+// --- phone (all players): teleport + newspaper; VIP section: fly + dance bomb
+let phoneOpen = false;
+const vipOrAdmin = () => net.admin || isVip();
+function togglePhone(force) {
+  phoneOpen = force ?? !phoneOpen; $('phone').style.display = phoneOpen ? 'block' : 'none';
+  if (phoneOpen) { $('phHome').style.display = ''; $('phPaperView').style.display = 'none'; renderPhone(); }
+}
+function renderPhone() {
+  if (!phoneOpen) return;
+  $('phClock').textContent = (atmo.clock || '').replace(/^\S+\s/, '');
+  const va = vipOrAdmin();
+  $('phVipBox').style.display = va ? '' : 'none';
+  document.querySelector('[data-ptp="vip"]').style.display = va && rooms.vip ? '' : 'none';
+  document.querySelector('[data-ptp="parkour"]').style.display = TP_SPOTS.parkour ? '' : 'none';
+  $('phFly').innerHTML = `🕊️<b>${player.fly ? 'Fliegen aus' : 'Fliegen an'}</b>`;
+}
+function phoneTp(k) {
+  if (net.jailed) return toast('Im Bannraum geht das Handy nicht.', '#ff6b6b');
+  if (frozenMe()) return toast('Du bist eingefroren.', '#9fd8ff');
+  if (k === 'vip' && !vipOrAdmin()) return toast('Nur für VIPs.', '#ffd23f');
+  togglePhone(false); teleportSpot(k);
+}
+document.querySelectorAll('[data-ptp]').forEach(b => b.onclick = () => phoneTp(b.dataset.ptp));
+$('phoneBtn').onclick = () => togglePhone(); $('phClose').onclick = () => togglePhone(false);
+$('phFly').onclick = () => { toggleFly(); renderPhone(); };
+$('phDance').onclick = () => { if (!canDance()) return; const i = THROW.findIndex(t => t.k === 'dance'); if (i >= 0) { throwIdx = i; updateThrowHud(); } togglePhone(false); toast('💣 Tanzbombe bereit: mit X werfen.', '#ffd23f'); };
+$('phBack').onclick = () => { $('phHome').style.display = ''; $('phPaperView').style.display = 'none'; };
+$('phPaper').onclick = () => { $('phHome').style.display = 'none'; $('phPaperView').style.display = ''; $('paper').innerHTML = paperHtml(); };
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function paperHtml() {
+  const d = new Date(), day = Math.floor(Date.now() / 86400000), rnd = hashRng('paper' + day);
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  const names = [...net.remotes.values()].map(r => r.name).filter(Boolean);
+  const ev = { winter: ['WINTER-WUNDERLAND!', 'Schnee über Neon City: Der Chef hat den Winter bestellt. Autofahrer rutschen, Kinder jubeln.'], gold: ['GOLDRAUSCH IN DER STADT', 'Goldmünzen liegen auf den Straßen. Wer schnell ist, wird reich.'], neon: ['NEON-NACHT!', 'Die ganze Stadt leuchtet. Die Clubs melden Rekordbesuch.'] }[curEvent];
+  const rain = weatherNow(), wint = isWinter();
+  const wx = wint ? 'Frostig, Schneefall, Glatteisgefahr auf allen Straßen.' : rain ? 'Regen über der Stadt. Die Straßen glänzen im Neonlicht.' : pick(['Klarer Himmel, perfektes Cabrio-Wetter.', 'Sonnig mit leichter Meeresbrise an der Promenade.', 'Trocken und mild. Ideal für den Freizeitpark.']);
+  const stories = [
+    ['Rekord am Hau-den-Lukas', 'Im Freizeitpark hat ein unbekannter Besucher den Lukas dreimal hintereinander zum Klingeln gebracht. Die Glocke wird geprüft.'],
+    ['Geisterbahn: Besucher kommen blass heraus', 'Die Geisterbahn im Freizeitpark gilt als die gruseligste der Region. Taschenlampen werden nicht verliehen.'],
+    ['Tankstelle senkt Preise', 'Wer heute volltankt, spart. Der Kiosk daneben verkauft dazu frische Chips.'],
+    ['Ampeln: Polizei mahnt zur Vorsicht', 'Immer mehr Fahrer übersehen Rot am Boulevard. Die Fußgänger danken für jedes Bremsen.'],
+    ['Disco meldet volle Tanzfläche', 'Der DJ legt bis in die Morgenstunden auf. Die Schlange vor der Tür reicht bis zur Ecke.'],
+    ['Fitnessstudio: Neue Hanteln eingetroffen', 'Das Gym hat aufgerüstet. Wer stärker werden will, sollte jetzt trainieren.'],
+    ['Brücke zur Insel frisch gestrichen', 'Die Brücke über das Meer erstrahlt in neuem Glanz. Die Villa auf der Insel bleibt für Normalbürger tabu.'],
+    ['Bank meldet Zinsen', 'Wer sein Geld auf dem Konto lässt, schläft ruhiger. Bargeld kann man schließlich verlieren.'],
+    ['Möwe stiehlt Pommes an der Promenade', 'Zeugen berichten von einem dreisten Überfall aus der Luft. Die Möwe ist weiter flüchtig.'],
+    ['Schneeballschlacht auf dem Marktplatz', 'Mit X geworfen, mit Lachen beantwortet: Die Stadt hat ein neues Hobby.']
+  ];
+  const s1 = stories.splice(Math.floor(rnd() * stories.length), 1)[0], s2 = stories.splice(Math.floor(rnd() * stories.length), 1)[0], s3 = stories.splice(Math.floor(rnd() * stories.length), 1)[0];
+  const head = ev || [pick(['CHEF IRON EMPFÄNGT GÄSTE IN DER VILLA', 'NEON CITY BOOMT', 'DIE STADT SCHLÄFT NIE']), 'Neon City wächst weiter. Neue Besucher strömen täglich in die Stadt am Meer.'];
+  const ppl = names.length ? `Gerade in der Stadt unterwegs: ${names.slice(0, 8).map(esc).join(', ')}.` : 'Heute ist es ruhig auf den Straßen. Zeit, Freunde einzuladen!';
+  return `<div class="pp-mast">Neon Kurier</div><div class="pp-date">${d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · 1 €</div>
+<h3>${head[0]}</h3><p>${head[1]}</p>
+<div class="pp-box"><h4>👥 Wer ist online?</h4><p>${ppl}</p></div>
+<div class="pp-box"><h4>${s1[0]}</h4><p>${s1[1]}</p></div>
+<div class="pp-box"><h4>${s2[0]}</h4><p>${s2[1]}</p></div>
+<div class="pp-box"><h4>${s3[0]}</h4><p>${s3[1]}</p></div>
+<div class="pp-box"><h4>🌦️ Wetter</h4><p>${wx}</p></div>`;
+}
+
 $('aMySlide').oninput = () => $('aMyVal').textContent = fmt(slideMoney(+$('aMySlide').value));
 $('aMySet').onclick = () => { stats.cash = slideMoney(+$('aMySlide').value); updateHUD(); toast(`Kontostand: ${fmt(stats.cash)}`, '#7dffb0'); };
 function renderAdmin() {
@@ -2178,7 +2382,8 @@ addEventListener('keydown', e => {
   if (e.repeat) return;
   if (k === 'f' && !action) toggleCar();
   if (k === 'p' && !action) toggleAdmin();
-  if (k === 'g' && net.admin) toggleFly();
+  if (k === 'g' && (net.admin || isVip())) { toggleFly(); renderPhone(); }
+  if (k === 'n' && !action) togglePhone();
   if (k === 'k' && !action && !net.jailed) skinMenu();
   if (k === 'e' && !action && currentInteract) currentInteract.fn();
   if (k === 't' || (k === 'enter' && !menuOpen)) { e.preventDefault(); openChat(); return; }
@@ -2540,7 +2745,7 @@ function findInteract() {
 // ---------------------------------------------------------------- HUD
 const BARS = [['energy', 'Energie', '#7dffb0'], ['strength', 'Kraft', '#ff7a45'], ['stamina', 'Ausdauer', '#19e3c6'], ['fun', 'Spaß', '#ff3d8b']];
 $('bars').innerHTML = BARS.map(([k, l, c]) => `<div class="bar"><span>${l}</span><i><b id="b_${k}" style="background:${c}"></b></i><span id="t_${k}"></span></div>`).join('');
-$('help').innerHTML = '<kbd>F</kbd>Ein-/Aussteigen <kbd>E</kbd>Benutzen <kbd>Leertaste</kbd>Drift/Springen <kbd>C</kbd>Kamera <kbd>X</kbd>Werfen <kbd>R</kbd>Wurf wechseln <kbd>K</kbd>Skin <kbd>M</kbd>Ton <kbd>H</kbd>Hilfe';
+$('help').innerHTML = '<kbd>F</kbd>Ein-/Aussteigen <kbd>E</kbd>Benutzen <kbd>Leertaste</kbd>Drift/Springen <kbd>C</kbd>Kamera <kbd>X</kbd>Werfen <kbd>R</kbd>Wurf wechseln <kbd>N</kbd>Handy <kbd>K</kbd>Skin <kbd>M</kbd>Ton <kbd>H</kbd>Hilfe';
 const mapCv = $('map'), mg = mapCv.getContext('2d'); let mapBg;
 // detailed minimap: pre-rendered at 2 px per metre, rotates with the player like a sat-nav
 const MAP = { x0: -EXT - 70, z0: -EXT - 70, x1: ISL.x1 + 50, z1: EXT + 70, s: 2 };
@@ -2585,7 +2790,7 @@ function drawMapBg() {
   // shops & labels
   g.font = 'bold 15px "Russo One", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   const icon = (x, z, col, t) => { g.fillStyle = col; g.beginPath(); g.arc(mx(x), mz(z), 11, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke(); g.fillStyle = '#fff'; g.fillText(t, mx(x), mz(z) + 1); };
-  for (const sh of SHOPS) { const d = shopDoors[sh.id]; if (d) icon(d.pos.x, d.pos.z, { gym: '#ff7a45', disco: '#ff3d8b', kiosk: '#2a9d8f', bank: '#1d3557' }[sh.id], sh.icon); }
+  for (const sh of SHOPS) { const d = shopDoors[sh.id]; if (d) icon(d.pos.x, d.pos.z, { gym: '#ff7a45', disco: '#ff3d8b', kiosk: '#2a9d8f', bank: '#1d3557', vip: '#d4a017' }[sh.id], sh.icon); }
   if (shopDoors.tanke) icon(shopDoors.tanke.pos.x, shopDoors.tanke.pos.z, '#e63946', 'T');
   icon(VILLA.x - 18, 0, '#e0b23c', '★'); icon(812, -40, '#ff3d8b', 'A'); icon(803, 44, '#2bb6d6', 'W'); icon(892, -8, '#4b2a5c', 'G'); icon(856, 22, '#ffd166', 'S'); icon(872, 30, '#2e7d32', 'B'); icon(924, -3, '#ffb347', 'R');
   g.font = 'bold 22px "Russo One", sans-serif'; g.fillStyle = 'rgba(255,255,255,.75)';
@@ -2726,6 +2931,7 @@ async function boot() {
   buildJail();
   buildSea();
   buildFunPark();
+  buildVipLounge();
   // the player's car and a few parked cars
   makeCar('sports', '#b3121b', -30, 3.5, Math.PI / 2);
   makeCar('sports', '#f2b705', -S - 24, -RW - 1.2 + 9.5, Math.PI / 2).fuel = 25;
@@ -2741,7 +2947,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
