@@ -1196,6 +1196,7 @@ function shirtTex(base, kind, acc) {
   shirtCache.set(key, t); return t;
 }
 function makeCharacter(shirt, rng = Math.random, gender) {
+  if (REAL.m.length + REAL.f.length) return makeRealCharacter(shirt, rng, gender);
   const P = a => a[Math.floor(rng() * a.length)];
   const r0 = rng(), female = gender ? gender === 'f' : r0 < .5, skinCol = P(SKIN), hairCol = P(HAIR), shirtCol = shirt || P(['#e8e8e8', '#b23a48', '#3a6ea5', '#f2c14e', '#2a9d8f', '#ffffff', '#333', '#7b5cff', '#ff7a45', '#3d6b4a']);
   const skin = new THREE.MeshPhysicalMaterial({ color: skinCol, roughness: .55, sheen: .4, sheenColor: '#ffb8a0', sheenRoughness: .6 });
@@ -1233,7 +1234,7 @@ function makeCharacter(shirt, rng = Math.random, gender) {
     mixer: { update(dt) {
       t += dt * Math.abs(ch.ts || 1); const a = ch.anim, dir = (ch.ts || 1) < 0 ? -1 : 1;
       let bob = 0;
-      if (a === 'walk') { const ph = t * 5.2 * dir; legs.forEach((l, k) => { const s2 = Math.sin(ph + k * Math.PI); l.hip.rotation.x = s2 * .55; l.knee.rotation.x = Math.max(0, -Math.cos(ph + k * Math.PI)) * .8; }); arms.forEach((m, k) => { m.sh.rotation.x = -Math.sin(ph + k * Math.PI) * .45; m.sh.rotation.z = m.sx * .06; m.el.rotation.x = -.35; }); bob = Math.abs(Math.sin(ph)) * .04; }
+      if (a === 'walk' || a === 'swim') { const ph = t * 5.2 * dir; legs.forEach((l, k) => { const s2 = Math.sin(ph + k * Math.PI); l.hip.rotation.x = s2 * .55; l.knee.rotation.x = Math.max(0, -Math.cos(ph + k * Math.PI)) * .8; }); arms.forEach((m, k) => { m.sh.rotation.x = -Math.sin(ph + k * Math.PI) * .45; m.sh.rotation.z = m.sx * .06; m.el.rotation.x = -.35; }); bob = Math.abs(Math.sin(ph)) * .04; }
       else if (a === 'dance') { const ph = t * 6.5; legs.forEach((l, k) => { const u = Math.max(0, Math.sin(ph + k * Math.PI)); l.hip.rotation.x = -u * .55; l.knee.rotation.x = u * 1.1; }); arms.forEach((m, k) => { m.sh.rotation.x = -2.7 + Math.sin(ph * 2 + k * Math.PI) * .45; m.sh.rotation.z = m.sx * (.45 + Math.sin(ph) * .35); m.el.rotation.x = -.7 + Math.sin(ph * 2) * .35; }); bob = Math.abs(Math.sin(ph)) * .1; body.rotation.y = Math.sin(ph * .5) * 1.1; }
       else if (a === 'jump') { const ph = t * 7; legs.forEach((l, k) => { l.hip.rotation.x = Math.sin(ph + k) * .25; l.knee.rotation.x = .3 + Math.sin(ph * 2) * .2; }); arms.forEach((m, k) => { m.sh.rotation.x = -2.5 + Math.sin(ph + k * 1.5) * .5; m.sh.rotation.z = m.sx * (.3 + Math.sin(ph) * .2); m.el.rotation.x = -.4; }); bob = Math.abs(Math.sin(ph)) * .09; body.rotation.y = Math.sin(ph * .5) * .3; }
       else { legs.forEach(l => { l.hip.rotation.x = 0; l.knee.rotation.x = 0; }); arms.forEach(m => { m.sh.rotation.x = Math.sin(t * 1.5) * .03; m.sh.rotation.z = m.sx * .08; m.el.rotation.x = -.12; }); bob = Math.sin(t * 2) * .006; body.rotation.y = 0; }
@@ -1246,6 +1247,42 @@ function makeCharacter(shirt, rng = Math.random, gender) {
   ch.setLook = (sk, ice) => { const key = (ice ? 'ice' : '') + '|' + (sk || 'normal'); if (ch.look === key) return; ch.look = key; ch.ice = !!ice;
     for (const [o, role, base] of parts) o.material = ice ? ICE : (SKINS[sk]?.[role] || base); };
   return ch;
+}
+// ---------------------------------------------------------------- realistic people (mid/ultra): ara3d characters, CC0 MakeHuman bodies + CMU motion capture
+const REAL = { m: [], f: [] };
+const REAL_FILES = Q.photo ? ['m1', 'm2', 'm3', 'm4', 'm5', 'f1', 'f2', 'f3', 'f4', 'f5'] : [];
+async function loadPeople() {
+  await Promise.all(REAL_FILES.map(n => loader.loadAsync(`models/people/${n}.glb`).then(g => {
+    g.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+    REAL[n[0]].push(g);
+  }).catch(e => console.warn('Person nicht geladen', n, e))));
+}
+const REAL_CLIP = { idle: 'Idle', walk: 'Walk', run: 'Run', jump: 'Jump', dance: 'Dance (groove)', dance2: 'Dance (party bounce)', swim: 'Swim forward (front crawl)', static: 'Knockdown', getup: 'Get up (from back)', wave: 'Wave' };
+const SKIN_PARTS = /^(skin|skin details|eyes|eyebrows|eyelashes|teeth|tongue|mouth)$/i;
+function roleOf(name) { const n = name.toLowerCase(); if (SKIN_PARTS.test(n)) return n === 'skin' ? 'skin' : 'face'; if (n.includes('hair')) return 'hair'; if (/shoe|sole|sneaker|boot|flip|slide|heel|strap/.test(n)) return 'shoe'; if (/trouser|pants|shorts|jeans|skirt|legging/.test(n)) return 'pants'; return 'cloth'; }
+function makeRealCharacter(shirt, rng = Math.random, gender) {
+  const g = gender || (rng() < .5 ? 'm' : 'f'), list = REAL[g].length ? REAL[g] : REAL[g === 'm' ? 'f' : 'm'];
+  const src = list[Math.floor(rng() * list.length)]; const model = SkeletonUtils.clone(src.scene);
+  const root = new THREE.Group(); root.add(model); scene.add(root);
+  const parts = []; model.traverse(o => { if (o.isMesh) { if (shirt && roleOf(o.material.name) === 'cloth' && rng() < .5) { o.material = o.material.clone(); o.material.color.lerp(new THREE.Color(shirt), .35); } parts.push([o, roleOf(o.material.name), o.material]); } });
+  const mixer = new THREE.AnimationMixer(model), acts = {};
+  for (const [k, n] of Object.entries(REAL_CLIP)) { const c = src.animations.find(a => a.name === n); if (c) acts[k] = mixer.clipAction(c); }
+  for (const k of ['static', 'getup', 'jump']) if (acts[k]) { acts[k].setLoop(THREE.LoopOnce); acts[k].clampWhenFinished = true; }
+  let cur = null; const dance = rng() < .5 ? 'dance' : 'dance2';
+  const ch = { root, real: true, anim: 'idle', ts: 1, gender: g,
+    play(name, ts = 1) {
+      ch.anim = name; ch.ts = ts;
+      let k = name === 'dance' ? dance : name, scale = Math.abs(ts) || 1;
+      if (name === 'walk') { if (ch.player ? Math.abs(ts) > .5 && ts > 0 : ts > 1.9) { k = 'run'; scale = ch.player ? (ts > 1.8 ? 1.15 : .78) : ts * .5; } else scale = ch.player ? Math.abs(ts) * 1.2 : ts * .85; }
+      if (name === 'jump' && ch.player) scale = 1.2;
+      const a = acts[k] || acts.idle; if (!a) return;
+      a.timeScale = (ts < 0 && name === 'walk' ? -1 : 1) * scale;
+      if (cur !== a) { a.reset().fadeIn(.2).play(); if (cur) cur.fadeOut(.2); cur = a; }
+    },
+    mixer: { update(dt) { if (!root.visible) return; const d2 = root.position.distanceToSquared(camera.position); if (d2 > 14000 && (ch.skip = (ch.skip || 0) + 1) % 4) return; mixer.update(d2 > 14000 ? dt * 4 : dt); } } };
+  ch.setLook = (sk, ice) => { const key = (ice ? 'ice' : '') + '|' + (sk || 'normal'); if (ch.look === key) return; ch.look = key; ch.ice = !!ice;
+    for (const [o, role, base] of parts) { const r = role === 'face' ? null : role; o.material = ice ? ICE : (r && SKINS[sk]?.[r]) || base; } };
+  ch.play('idle'); return ch;
 }
 // skins: role -> material (missing role keeps the person's own look)
 const M2 = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .7, ...o });
@@ -1573,7 +1610,7 @@ function setGender(g) {
   myGender = g === 'f' ? 'f' : 'm'; try { localStorage.setItem('inc-gender', myGender); } catch (e) { }
   document.querySelectorAll('.gsel button').forEach(b => b.classList.toggle('on', b.dataset.g === myGender));
   if (!player.ch) return; const old = player.ch, vis = old.root.visible; scene.remove(old.root);
-  player.ch = makeCharacter(null, Math.random, myGender); player.ch.root.visible = vis; player.ch.play('idle'); player.ch.setLook(mySkin(), frozenMe());
+  player.ch = makeCharacter(null, Math.random, myGender); player.ch.player = true; player.ch.root.visible = vis; player.ch.play('idle'); player.ch.setLook(mySkin(), frozenMe());
   if (started) toast(myGender === 'f' ? 'Du spielst jetzt eine Frau' : 'Du spielst jetzt einen Mann', '#19e3c6');
 }
 document.querySelectorAll('.gsel button').forEach(b => { b.onclick = () => setGender(b.dataset.g); b.classList.toggle('on', b.dataset.g === myGender); });
@@ -1615,7 +1652,7 @@ function wireRoom(room) {
   room.onConnection(ok => { net.connected = ok; net.status = ok ? '' : (net.lostMsg || 'Verbindung unterbrochen …'); updateNetUI(); }, e => { net.status = ({ not_granted: 'Kein Zugang zum Mehrspieler (nicht eingeladen?)', revoked: 'Zugang wurde entzogen', capability_disabled: 'Mehrspieler ist abgeschaltet' })[e.code] || 'Mehrspieler-Fehler: ' + e.code; net.room = null; updateNetUI(); });
   room.onPeers(onPeers, e => { net.status = 'Raum-Fehler: ' + e.code; updateNetUI(); });
   room.on('admin.state', m => applyAdminState(m.data));
-  room.on('admin.money', m => { const d = m.data; if (!d || !isMe(d.to) || (net.admin && !net.coAdmin)) return; const a = Math.round(clamp(+d.amount || 0, 0, 100000)); if (a > 0) { stats.cash += a; toast(`Der Chef hat dir ${fmt(a)} geschenkt!`, '#7dffb0'); } });
+  room.on('admin.money', m => { const d = m.data; if (!d || !isMe(d.to) || (net.admin && !net.coAdmin)) return; const a = Math.round(clamp(+d.amount || 0, 0, 1e9)); if (a > 0) { stats.cash += a; toast(`Der Chef hat dir ${fmt(a)} geschenkt!`, '#7dffb0'); } });
   room.on('admin.granted', () => { if (net.admin) return; net.admin = true; net.coAdmin = true; updateNetUI(); freezePeds(5); toast('Der Chef hat dir das Admin-Panel gegeben! Öffnen mit P oder oben am Knopf.', '#ffb347'); });
   room.on('admin.npcfreeze', m => { if (!net.admin || net.coAdmin) freezePeds(clamp(+m.data?.s || 5, 1, 10)); });
   room.on('admin.revoked', () => { if (!net.coAdmin) return; net.admin = false; net.coAdmin = false; if (adminOpen) toggleAdmin(); if (player.loc === 'villa') { applyLocation('out'); player.pos.copy(shopDoors.villa.pos); } player.fly = false; player.vy = 0; updateNetUI(); toast('Deine Admin-Rechte wurden entzogen. Mit dem neuen Code kommst du wieder rein.', '#ff6b6b'); codePad(true); });
@@ -1814,7 +1851,7 @@ function updateNet(dt) {
     r.ch.root.visible = foot; r.ch.root.position.lerp(_t.set(x, y, z), k);
     r.ch.root.rotation.y += angDiff(r.ch.root.rotation.y, +s2.yaw || 0) * k;
     if ((s2.gd === 'f' || s2.gd === 'm') && r.gd !== s2.gd) { r.gd = s2.gd; const vis = r.ch.root.visible, pos = r.ch.root.position.clone(); scene.remove(r.ch.root); r.ch = makeCharacter(null, hashRng(r.seed || r.peer), s2.gd); r.ch.root.position.copy(pos); r.ch.root.visible = vis; if (r.tag) r.ch.root.add(r.tag); }
-    r.ch.setLook(SKINS[s2.sk] ? s2.sk : 'normal', !!s2.ice); r.ch.play(['idle', 'walk', 'jump', 'dance'].includes(s2.a) ? s2.a : 'idle', clamp(+s2.ts || 1, -3, 3)); if (!s2.ice) r.ch.mixer.update(dt);
+    r.ch.setLook(SKINS[s2.sk] ? s2.sk : 'normal', !!s2.ice); r.ch.play(['idle', 'walk', 'jump', 'dance', 'swim'].includes(s2.a) ? s2.a : 'idle', clamp(+s2.ts || 1, -3, 3)); if (!s2.ice) r.ch.mixer.update(dt);
     if (Array.isArray(s2.c)) {
       const [cx, cy, cz, ch2, st] = s2.c.map(Number); ensureRemoteCar(r, typeof s2.col === 'string' && /^#[0-9a-f]{6}$/i.test(s2.col) ? s2.col : '#888', !!s2.pk);
       if ([cx, cz, ch2].every(Number.isFinite)) {
@@ -1910,7 +1947,21 @@ function updateAutoEvents(dt) {
   net.state.event = ev; net.state.es = Date.now() % 100000 + 1; setEvent(ev, net.state.es); broadcastState(); if (adminOpen) renderAdmin();
   toast(npcAdmin ? 'Der Admin-NPC startet ein neues Event!' : 'Automatisches Event gestartet!', '#ffb347');
 }
+// money slider: exponential, so a short drag goes from 10 € to a billion
+function slideMoney(t) { if (t <= 0) return 0; const v = Math.pow(10, t / 1000 * 9); const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 1)); return Math.round(v / p) * p; }
+function moneyToSlide(v) { return v <= 1 ? 0 : clamp(Math.log10(v) / 9 * 1000, 0, 1000); }
+const TP_SPOTS = { city: () => ['out', shopDoors.bank.pos.clone().add(new V3(4, 0, -3))], beach: () => ['out', new V3(SHORE - 8, 0, 30)], island: () => ['out', new V3(VILLA.x - 26, 0, 6)], park: () => ['out', new V3(780, 0, 0)], villa: () => ['villa', rooms.villa.spawn.clone()], vip: () => rooms.vip ? ['vip', rooms.vip.spawn.clone()] : null };
+function teleportSpot(k) {
+  const t = TP_SPOTS[k]?.(); if (!t || net.jailed) return; const [loc, pos] = t; if (ride || mini) return toast('Erst die Fahrt oder das Spiel beenden.');
+  leaveCar(); player.fly = false; action = null; closeMenu();
+  fade(() => { if (player.loc === 'out' && loc !== 'out') player.outsidePos = { pos: player.pos.clone(), yaw: player.yaw }; applyLocation(loc); player.pos.copy(pos); player.y = loc === 'out' ? Math.max(0, groundY(pos.x, pos.z, 'out')) : 0; player.vy = 0; camYaw = player.yaw; });
+}
+document.querySelectorAll('[data-tp]').forEach(b => b.onclick = () => teleportSpot(b.dataset.tp));
+$('aMySlide').oninput = () => $('aMyVal').textContent = fmt(slideMoney(+$('aMySlide').value));
+$('aMySet').onclick = () => { stats.cash = slideMoney(+$('aMySlide').value); updateHUD(); toast(`Kontostand: ${fmt(stats.cash)}`, '#7dffb0'); };
 function renderAdmin() {
+  if (document.activeElement !== $('aMySlide')) { $('aMySlide').value = moneyToSlide(stats.cash); $('aMyVal').textContent = fmt(slideMoney(+$('aMySlide').value)); }
+  document.querySelector('[data-tp="vip"]').style.display = rooms.vip ? '' : 'none';
   const el = $('adminList'); document.querySelector('#admin .ahead h2').textContent = net.admin && !net.coAdmin ? 'Chef-Panel' : 'Admin-Panel';
   $('aFreeze').textContent = net.state.frozen ? 'Alle auftauen' : 'Alle einfrieren';
   $('aFly').textContent = player.fly ? 'Fliegen aus (G)' : 'Fliegen an (G)';
@@ -1929,13 +1980,15 @@ function renderAdmin() {
   $('aStatus').textContent = net.peerMode ? (net.remotes.size ? `${net.remotes.size} Mitspieler online` : 'Schick den Einladungslink an deine Freunde.') : !net.room ? 'Mehrspieler nicht verbunden: Mitspieler müssen eingeladen und bei Claude angemeldet sein.' : net.remotes.size ? `${net.remotes.size} Mitspieler online` : 'Noch keine Mitspieler online.';
   const locName = l => ({ out: 'Straße', gym: 'Gym', disco: 'Disco', kiosk: 'Kiosk', bank: 'Bank', tanke: 'Tanke', jail: 'Bannraum' })[l] || '?';
   // rebuild the player rows only when something visible changed, so clicks are never lost
-  const sig = [...net.remotes.values()].map(r => [r.by || r.peer, r.name, r.pres.s?.l, r.pres.s?.m, net.state.jail.includes(r.by || r.peer), net.room?.isAdminPeer?.(r.peer)].join('|')).join(';');
+  const sig = [...net.remotes.values()].map(r => [r.by || r.peer, r.name, r.pres.s?.l, r.pres.s?.m, net.state.jail.includes(r.by || r.peer), (net.state.vip || []).includes(r.by || r.peer), net.room?.isAdminPeer?.(r.peer)].join('|')).join(';');
   if (sig === adminSig) return; adminSig = sig; el.textContent = '';
   for (const r of net.remotes.values()) {
     const k = r.by || r.peer; const row = document.createElement('div'); row.className = 'arow';
     const nm = document.createElement('div'); nm.className = 'anm'; const b = document.createElement('b'); b.textContent = r.name || 'Spieler'; const sm = document.createElement('small'); sm.textContent = locName(r.pres.s?.l) + (r.pres.s?.m === 'car' ? ' · fährt' : ''); nm.append(b, sm);
     const mk = (t, fn, cls) => { const bt = document.createElement('button'); bt.textContent = t; if (cls) bt.className = cls; bt.onclick = fn; return bt; };
-    row.append(nm, mk('+500 €', () => adminMoney(k, 500)), mk('Zu mir', () => adminTp(k)), mk((net.state.vip || []).includes(k) ? 'VIP weg' : 'VIP geben', () => adminVip(k)), mk(net.state.jail.includes(k) ? 'Freilassen' : 'Bannraum', () => adminJail(k)), ...(net.coAdmin ? [] : [mk('Kicken', () => adminKick(k), 'warn')]), ...(!net.coAdmin && net.room?.grant ? [mk(net.room.isAdminPeer(r.peer) ? 'Admin weg' : 'Admin geben', () => adminGrant(r.peer))] : []));
+    const mon = document.createElement('div'); mon.className = 'amon'; const sl = document.createElement('input'); sl.type = 'range'; sl.min = 0; sl.max = 1000; sl.value = 400; sl.className = 'aslide'; const mv = document.createElement('b'); const upd = () => mv.textContent = fmt(slideMoney(+sl.value)); sl.oninput = upd; upd();
+    mon.append(sl, mv, mk('Geben', () => adminMoney(k, slideMoney(+sl.value))));
+    row.append(nm, mon, mk('Zu mir', () => adminTp(k)), mk((net.state.vip || []).includes(k) ? 'VIP weg' : 'VIP geben', () => adminVip(k)), mk(net.state.jail.includes(k) ? 'Freilassen' : 'Bannraum', () => adminJail(k)), ...(net.coAdmin ? [] : [mk('Kicken', () => adminKick(k), 'warn')]), ...(!net.coAdmin && net.room?.grant ? [mk(net.room.isAdminPeer(r.peer) ? 'Admin weg' : 'Admin geben', () => adminGrant(r.peer))] : []));
     el.append(row);
   }
 }
@@ -2391,14 +2444,14 @@ function updatePeds(dt) {
     else if (p.state === 'down') { p.t -= dt; if (p.t <= 0) { p.state = 'walk'; p.ch.play('walk', p.speed * .8); } }
     const root = p.ch.root;
     if (p.state === 'fly') { // thrown through the air, tumbling, then lying on the ground
-      p.fv.y -= 22 * dt; root.position.addScaledVector(p.fv, dt); root.rotation.x += p.spin.x * dt; root.rotation.z += p.spin.z * dt;
+      p.fv.y -= 22 * dt; root.position.addScaledVector(p.fv, dt); if (!p.ch.real) { root.rotation.x += p.spin.x * dt; root.rotation.z += p.spin.z * dt; } else root.rotation.y += p.spin.x * dt * .3;
       const gy = groundY(root.position.x, root.position.z, 'out') + .25;
-      if (root.position.y <= gy) { root.position.y = gy; if (Math.abs(p.fv.y) > 4) { p.fv.y *= -.3; p.fv.x *= .55; p.fv.z *= .55; p.spin.multiplyScalar(.5); } else { p.state = 'lying'; p.t = 6; root.rotation.set(-Math.PI / 2, root.rotation.y, 0, 'YXZ'); } }
+      if (root.position.y <= gy) { root.position.y = gy; if (Math.abs(p.fv.y) > 4) { p.fv.y *= -.3; p.fv.x *= .55; p.fv.z *= .55; p.spin.multiplyScalar(.5); } else { p.state = 'lying'; p.t = 6; root.rotation.set(p.ch.real ? 0 : -Math.PI / 2, root.rotation.y, 0, 'YXZ'); if (p.ch.real) root.position.y = gy - .25; } }
       p.ch.mixer.update(dt); continue;
     }
     if (p.state === 'lying') { p.t -= dt; if (p.t <= 0) { p.state = 'walk'; p.off = 0; p.ch.play('walk', p.speed * .8); } else { p.ch.mixer.update(dt); continue; } }
     root.position.copy(o.pos).addScaledVector(new V3(o.nx, 0, o.nz), -p.off);
-    if (p.state === 'down') { root.rotation.set(-Math.PI / 2, Math.atan2(o.dx, o.dz), 0, 'YXZ'); root.position.y = .3; }
+    if (p.state === 'down') { if (p.ch.real) { root.rotation.set(0, Math.atan2(o.dx, o.dz), 0); if (p.ch.anim !== 'static') p.ch.play('static'); } else { root.rotation.set(-Math.PI / 2, Math.atan2(o.dx, o.dz), 0, 'YXZ'); root.position.y = .3; } }
     else { root.rotation.set(0, Math.atan2(o.dx, o.dz) + CHAR_ROT, 0); }
     p.ch.mixer.update(dt);
   }
@@ -2437,7 +2490,7 @@ function updateFoot(dt) {
   if (K(' ') && me.y <= gy + .01 && !me.swim) me.vy = 6;
   if (me.swim && gy > me.y + .5) me.vy = Math.max(me.vy, 7); // climb out at the quay
   me.vy -= 20 * dt; me.y += me.vy * dt; if (me.y < gy) { me.y = gy; me.vy = 0; }
-  ch.play(me.swim ? 'walk' : me.y > gy + .05 ? 'jump' : mv ? 'walk' : 'idle', me.swim ? (mv ? 1.6 : .7) : mv ? (sprint ? 2.2 : 1.1) * (mv < 0 ? -1 : 1) : 1);
+  ch.play(me.swim ? 'swim' : me.y > gy + .05 ? 'jump' : mv ? 'walk' : 'idle', me.swim ? (mv ? 1.6 : .7) : mv ? (sprint ? 2.2 : 1.1) * (mv < 0 ? -1 : 1) : 1);
 }
 
 // camera
@@ -2666,7 +2719,7 @@ function step(dt) {
 // ---------------------------------------------------------------- boot
 async function boot() {
   await document.fonts?.load?.('40px "Russo One"').catch(() => { });
-  await loadModels();
+  await loadModels(); await loadPeople();
   initFacades();
   buildWorld();
   buildInteriors();
@@ -2680,8 +2733,8 @@ async function boot() {
   makeCar('car_green', '#e9e9e9', -2 * S + 3.5, -S + 20, Math.PI).fuel = 30;
   { const pk = makeCar('pickup', '#101318', 700, 26, -Math.PI / 2); pk.pickup = true; pk.fuel = 60; }
   spawnTraffic(10);
-  spawnPeds(46);
-  player.ch = makeCharacter(null, Math.random, myGender); player.ch.root.visible = false; player.ch.play('idle');
+  spawnPeds(REAL.m.length ? 32 : 46);
+  player.ch = makeCharacter(null, Math.random, myGender); player.ch.player = true; player.ch.root.visible = false; player.ch.play('idle');
   player.pos.copy(cars[0].pos); camYaw = cars[0].heading;
   player.outsidePos = { pos: shopDoors.bank.pos.clone(), yaw: 0 };
   buildAtmosphere(); setupPost(); applyOutdoor();

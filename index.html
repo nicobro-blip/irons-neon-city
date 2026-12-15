@@ -77,9 +77,15 @@ canvas#c{touch-action:none}
 #dbg{font-size:11px;max-width:190px;margin-top:4px;line-height:1.35;word-break:break-word}
 #adminBtn{position:absolute;left:50%;top:12px;transform:translateX(-50%);pointer-events:auto;font:15px "Russo One";background:#ffb347;color:#1a1030;border:0;border-radius:22px;padding:10px 18px;min-height:44px;cursor:pointer}
 #frozen{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);font:28px "Russo One";color:#8ecae6;border:2px solid #8ecae6}
-#admin{position:absolute;right:12px;top:250px;width:min(430px,94vw);max-height:calc(100vh - 270px);overflow:auto;pointer-events:auto;border:2px solid #ffb347}
+#admin{position:absolute;right:12px;top:250px;width:min(480px,94vw);max-height:calc(100vh - 270px);overflow:auto;pointer-events:auto;border:2px solid #ffb347}
 #admin h2{font:20px "Russo One";margin:0;color:#ffb347}
 #admin p{margin:4px 0 8px;font-size:14px;opacity:.85}
+.agrp{border-top:1px solid rgba(255,255,255,.14);padding:4px 0}.agrp>summary{cursor:pointer;list-style:none;font:15px "Russo One";padding:8px 2px;color:#ffe0b0;display:flex;align-items:center;gap:6px}.agrp>summary::-webkit-details-marker{display:none}.agrp>summary::after{content:"▸";margin-left:auto;transition:transform .15s}.agrp[open]>summary::after{transform:rotate(90deg)}
+.aglob.a3{grid-template-columns:1fr 1fr 1fr}
+.amoney{display:grid;gap:6px;padding:4px 0 8px}.amrow{display:flex;justify-content:space-between;font-size:14px}.amrow b{color:#7dffb0;font-size:16px}
+.aslide{width:100%;height:30px;accent-color:#7dffb0;cursor:pointer}
+.arow .amon{flex:1 1 100%;display:flex;gap:6px;align-items:center}.arow .amon input{flex:1}.arow .amon b{min-width:86px;text-align:right;color:#7dffb0;font-size:14px}
+#admin button{min-height:36px;font-size:14px;padding:5px 8px}
 .ahead{display:flex;justify-content:space-between;align-items:center}
 #admin button{min-height:40px;border:0;border-radius:8px;background:rgba(255,255,255,.1);color:#fff;font:600 15px "Barlow Semi Condensed";padding:6px 10px;cursor:pointer}
 #admin button:hover,#admin button:focus-visible{background:#ff3d8b;outline:none}
@@ -160,10 +166,18 @@ body.aiming canvas#c{cursor:crosshair}
   <div id="admin" class="panel" style="display:none" role="dialog" aria-label="Admin-Panel">
     <div class="ahead"><h2>Admin-Panel</h2><button id="aClose" aria-label="Schließen">✕</button></div>
     <p id="aStatus"></p>
-    <div id="aInvite" class="ainv" style="display:none"><span>Einladungslink für Mitspieler:</span><input id="aLink" readonly><button id="aCopy">Link kopieren</button></div>
-    <div class="acode" id="aCodeBox"><span id="aCodeTxt"></span><button id="aCodeSet">Code erstellen</button><button id="aCodeDel" class="warn">Code löschen</button></div>
-    <div class="aglob"><button id="aFreeze">Alle einfrieren</button><button id="aFly">Fliegen an (G)</button><button id="aCash">Mir 1.000 € geben</button><button id="aJailGo">Zum Bannraum gehen</button><button id="aGold">Gold-Event starten</button><button id="aNeon">Neon-Event starten</button><button id="aWinter">Winter-Event starten</button><button id="aAuto">Auto-Events alle 5 Min: AUS</button><button id="aNpc">Admin an NPC geben (Test)</button><button id="aPickup">Riesen-Pickup zu mir holen</button><label class="aslab">Skin für alle <select id="aSkin"><option value="">Jeder wählt selbst</option><option value="normal">Normal</option><option value="gold">Gold</option><option value="neon">Neon</option><option value="polizei">Polizei</option><option value="anzug">Anzug</option><option value="sportler">Sportler</option><option value="astronaut">Astronaut</option></select></label><label class="aslab">Tageszeit <select id="aTod" class="asel"><option value="">Läuft von selbst</option><option value="morning">Morgen</option><option value="day">Mittag</option><option value="sunset">Sonnenuntergang</option><option value="night">Nacht</option></select></label><label class="aslab">Wetter <select id="aWeather" class="asel"><option value="">Wechselt von selbst</option><option value="rain">Regen</option><option value="clear">Klar</option></select></label><button id="aUnkick">Gekickte wieder reinlassen</button><button id="aLogout">Chef auf diesem Gerät abmelden</button></div>
-    <div id="adminList"></div>
+    <details class="agrp" open><summary>👥 Spieler</summary><div id="adminList"></div></details>
+    <details class="agrp"><summary>💰 Geld</summary>
+      <div class="amoney"><div class="amrow"><span>Mein Kontostand</span><b id="aMyVal">0 €</b></div><input type="range" id="aMySlide" min="0" max="1000" value="0" class="aslide"><button id="aMySet">Kontostand setzen</button></div>
+    </details>
+    <details class="agrp"><summary>📍 Teleport</summary><div class="aglob a3"><button data-tp="city">🏙️ Stadt</button><button data-tp="beach">🌊 Promenade</button><button data-tp="island">🏝️ Insel</button><button data-tp="park">🎢 Freizeitpark</button><button data-tp="villa">👑 Chef-Villa</button><button data-tp="vip">⭐ VIP-Lounge</button><button id="aJailGo">⛓️ Bannraum</button></div></details>
+    <details class="agrp"><summary>🎉 Events</summary><div class="aglob"><button id="aGold">Gold-Event starten</button><button id="aNeon">Neon-Event starten</button><button id="aWinter">Winter-Event starten</button><button id="aAuto">Auto-Events alle 5 Min: AUS</button></div></details>
+    <details class="agrp"><summary>🌦️ Welt</summary><div class="aglob"><button id="aFreeze">Alle einfrieren</button><button id="aPickup">Riesen-Pickup holen</button><label class="aslab">Tageszeit <select id="aTod" class="asel"><option value="">Läuft von selbst</option><option value="morning">Morgen</option><option value="day">Mittag</option><option value="sunset">Sonnenuntergang</option><option value="night">Nacht</option></select></label><label class="aslab">Wetter <select id="aWeather" class="asel"><option value="">Wechselt von selbst</option><option value="rain">Regen</option><option value="clear">Klar</option></select></label><label class="aslab">Skin für alle <select id="aSkin"><option value="">Jeder wählt selbst</option><option value="normal">Normal</option><option value="gold">Gold</option><option value="neon">Neon</option><option value="polizei">Polizei</option><option value="anzug">Anzug</option><option value="sportler">Sportler</option><option value="astronaut">Astronaut</option></select></label></div></details>
+    <details class="agrp" id="aChefGrp"><summary>🛠️ Werkzeuge</summary>
+      <div class="acode" id="aCodeBox"><span id="aCodeTxt"></span><button id="aCodeSet">Code erstellen</button><button id="aCodeDel" class="warn">Code löschen</button></div>
+      <div id="aInvite" class="ainv" style="display:none"><span>Einladungslink für Mitspieler:</span><input id="aLink" readonly><button id="aCopy">Link kopieren</button></div>
+      <div class="aglob"><button id="aFly">Fliegen an (G)</button><button id="aCash">Mir 1.000 € geben</button><button id="aNpc">Admin an NPC geben (Test)</button><button id="aUnkick">Gekickte wieder reinlassen</button><button id="aLogout">Chef auf diesem Gerät abmelden</button></div>
+    </details>
   </div>
 </div>
 <div id="kicked" class="start" style="display:none"><div class="card"><h1 style="font-size:56px">Rausgeworfen</h1><div class="tag">Der Chef hat dich aus dem Spiel geworfen.</div></div></div>

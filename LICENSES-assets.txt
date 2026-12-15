@@ -2,3 +2,4 @@ Third-party assets used in iron´s neon city
 - tex/*_diff/nor_gl/rough.jpg: Poly Haven (https://polyhaven.com), CC0 1.0
 - models/cars/sports.glb + tex/sports_ao.png: "Ferrari 458 Italia" model by vicent091036 (https://sketchfab.com/models/57bf6cc56931426e87494f554df1dab6), as shipped in the three.js examples
 - models/city/*: Kenney (https://kenney.nl), CC0 1.0
+- models/people/*.glb: generated with ara3d (MIT) from MakeHuman assets (CC0) with CMU Graphics Lab motion capture data (free use).
