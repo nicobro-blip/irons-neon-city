@@ -1023,7 +1023,7 @@ function wireRoom(room) {
   room.onConnection(ok => { net.connected = ok; net.status = ok ? '' : (net.lostMsg || 'Verbindung unterbrochen …'); updateNetUI(); }, e => { net.status = ({ not_granted: 'Kein Zugang zum Mehrspieler (nicht eingeladen?)', revoked: 'Zugang wurde entzogen', capability_disabled: 'Mehrspieler ist abgeschaltet' })[e.code] || 'Mehrspieler-Fehler: ' + e.code; net.room = null; updateNetUI(); });
   room.onPeers(onPeers, e => { net.status = 'Raum-Fehler: ' + e.code; updateNetUI(); });
   room.on('admin.state', m => applyAdminState(m.data));
-  room.on('admin.money', m => { const d = m.data; if (!d || !isMe(d.to) || net.admin) return; const a = Math.round(clamp(+d.amount || 0, 0, 100000)); if (a > 0) { stats.cash += a; toast(`Der Chef hat dir ${fmt(a)} geschenkt!`, '#7dffb0'); } });
+  room.on('admin.money', m => { const d = m.data; if (!d || !isMe(d.to) || (net.admin && !net.coAdmin)) return; const a = Math.round(clamp(+d.amount || 0, 0, 100000)); if (a > 0) { stats.cash += a; toast(`Der Chef hat dir ${fmt(a)} geschenkt!`, '#7dffb0'); } });
   room.on('admin.granted', () => { if (net.admin) return; net.admin = true; net.coAdmin = true; updateNetUI(); freezePeds(5); toast('Der Chef hat dir das Admin-Panel gegeben! Öffnen mit P oder oben am Knopf.', '#ffb347'); });
   room.on('admin.npcfreeze', m => { if (!net.admin || net.coAdmin) freezePeds(clamp(+m.data?.s || 5, 1, 10)); });
   room.on('admin.revoked', () => { if (!net.coAdmin) return; net.admin = false; net.coAdmin = false; if (adminOpen) toggleAdmin(); if (player.loc === 'villa') { applyLocation('out'); player.pos.copy(shopDoors.villa.pos); } player.fly = false; player.vy = 0; updateNetUI(); toast('Deine Admin-Rechte wurden entzogen. Mit dem neuen Code kommst du wieder rein.', '#ff6b6b'); codePad(true); });
@@ -1031,27 +1031,45 @@ function wireRoom(room) {
 }
 // ---- outside claude.ai: direct browser-to-browser multiplayer (PeerJS). The host is the Chef.
 function loadScript(src) { return new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('Skript nicht ladbar')); document.head.append(el); }); }
+// One shared world for everybody: the Chef's browser hosts it under a fixed id. Only whoever knows the Chef-PIN can host.
+const MAIN_ID = 'inc-irons-neon-city-main', OWNER_HASH = '5bb6a570b384f20d020ffb3bafb1f30720c1f9a2ce99d20be0381fe4f90a85df';
+async function pinHash(pin) {
+  if (!crypto?.subtle) return '';
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new TextEncoder().encode('irons-neon-city-chef'), iterations: 200000, hash: 'SHA-256' }, k, 256);
+  return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function isOwnerDevice() { let pin = ''; try { pin = localStorage.getItem('inc-owner-pin') || ''; } catch (e) { } return !!pin && await pinHash(pin) === OWNER_HASH; }
 async function initPeerNet() {
-  net.peerMode = true; net.nick = nickName(); net.meName = net.nick;
+  net.peerMode = true; net.nick = nickName(); net.meName = net.nick; net.code = 'main';
   try { if (!window.Peer) await loadScript(window.PEERJS_URL || 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'); }
   catch (e) { net.status = 'Einzelspieler (Mehrspieler-Dienst nicht erreichbar)'; return updateNetUI(); }
-  const m = location.hash.match(/^#spiel-([a-z0-9]{4,12})$/); let myCode = ''; try { myCode = localStorage.getItem('inc-host-code') || ''; } catch (e) { }
-  const join = m && m[1] !== myCode ? m[1] : null;
-  if (!join) { if (!myCode) { myCode = Math.random().toString(36).slice(2, 8); try { localStorage.setItem('inc-host-code', myCode); } catch (e) { } } history.replaceState(null, '', '#spiel-' + myCode); }
-  const code = join || myCode; net.code = code; net.admin = !join;
-  net.status = join ? 'Verbinde mit dem Spiel des Chefs …' : 'Starte dein Spiel …'; updateNetUI();
-  const peer = join ? new Peer(window.PEER_CFG) : new Peer('inc-' + code, window.PEER_CFG);
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search); // old invite links lead to the same world
+  const owner = await isOwnerDevice(); net.admin = owner;
+  net.status = owner ? 'Starte deine Welt …' : 'Verbinde mit der Welt des Chefs …'; updateNetUI();
+  const peer = owner ? new Peer(MAIN_ID, window.PEER_CFG) : new Peer(window.PEER_CFG); net.peer = peer;
+  const join = () => { net.lostMsg = 'Chef nicht online: Du spielst allein und wirst automatisch verbunden'; if (net.coAdmin) { net.admin = net.coAdmin = false; if (adminOpen) toggleAdmin(); } const room = peerRoom(peer, false, MAIN_ID); wireRoom(room); };
   peer.on('error', e => {
-    if (e.type === 'peer-unavailable') net.status = 'Spiel nicht gefunden: Ist der Chef gerade online?';
-    else if (e.type === 'unavailable-id') net.status = 'Dein Spiel ist schon in einem anderen Fenster offen';
+    if (e.type === 'peer-unavailable') { net.status = 'Chef nicht online: Du spielst allein und wirst automatisch verbunden'; net.room = null; }
+    else if (e.type === 'unavailable-id') { net.status = 'Deine Welt ist schon auf einem anderen Gerät oder Tab offen'; net.admin = false; }
+    else if (['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected'].includes(e.type)) { net.status = 'Verbindung zum Mehrspieler-Dienst weg, versuche neu …'; setTimeout(() => { if (peer.disconnected && !peer.destroyed) peer.reconnect(); }, 4000); }
     else net.status = 'Mehrspieler-Fehler: ' + e.type;
     updateNetUI();
   });
-  peer.on('open', id => {
-    const room = peerRoom(peer, !join, 'inc-' + code); wireRoom(room);
-    if (net.admin) { if (!net.adminTimer) net.adminTimer = setInterval(broadcastState, 3000); toast('Dein Spiel läuft. Einladungslink und Admin-Code findest du im Chef-Panel (P).', '#ffb347'); }
+  peer.on('disconnected', () => setTimeout(() => { if (peer.disconnected && !peer.destroyed) peer.reconnect(); }, 3000));
+  let opened = false;
+  peer.on('open', () => {
+    if (opened) return; opened = true;
+    if (owner) { const room = peerRoom(peer, true, MAIN_ID); wireRoom(room); if (!net.adminTimer) net.adminTimer = setInterval(broadcastState, 3000); toast('Deine Welt läuft. Deine Freunde öffnen einfach denselben Link.', '#ffb347'); }
+    else { join(); setInterval(() => { if (!net.kicked && peer.open && (!net.room || !net.connected)) join(); }, 15000); }
     updateNetUI();
   });
+}
+async function ownerLogin(pin) {
+  codeBusy = true; $('cpSub').textContent = 'Prüfe Chef-PIN …'; const ok = await pinHash(pin) === OWNER_HASH; codeBusy = false;
+  if (!ok) return codeWrong('Falsche Chef-PIN');
+  try { localStorage.setItem('inc-owner-pin', pin); } catch (e) { }
+  $('cpSub').textContent = 'Richtig! Lade neu …'; setTimeout(() => location.reload(), 600);
 }
 function nickName() { let n = ''; try { n = localStorage.getItem('inc-nick') || ''; } catch (e) { } const inp = $('nick'); if (inp && inp.value.trim()) n = inp.value.trim().slice(0, 20); try { localStorage.setItem('inc-nick', n); } catch (e) { } return n || 'Spieler'; }
 function peerRoom(peer, isHost, hostId) {
@@ -1115,22 +1133,23 @@ try { net.hostCode = localStorage.getItem('inc-admin-set') || ''; } catch (e) { 
 let codeOpen = false, codeBuf = '', codeBusy = false, codeMode = 'enter';
 function codePad(open, mode = 'enter') {
   codeOpen = open; codeMode = mode; codeBuf = ''; $('cpDots').textContent = '\u00a0';
-  $('cpTitle').textContent = mode === 'set' ? 'Admin-Code erstellen' : 'Admin-Code';
-  $('cpSub').textContent = mode === 'set' ? 'Tippe 4 bis 9 Zahlen für deine Spieler' : 'Tippe den Code vom Chef (Zahlen 1 bis 9)';
+  $('cpTitle').textContent = mode === 'set' ? 'Admin-Code erstellen' : mode === 'owner' ? 'Chef-Login' : 'Admin-Code';
+  $('cpSub').textContent = mode === 'set' ? 'Tippe 4 bis 9 Zahlen für deine Spieler' : mode === 'owner' ? 'Nur für den Ersteller: deine Chef-PIN' : 'Tippe den Code vom Chef (Zahlen 1 bis 9)';
   $('codePad').style.display = open ? 'grid' : 'none';
 }
-function codeKey(d) { if (codeBuf.length < 9) codeBuf += d; $('cpDots').textContent = (codeMode === 'set' ? codeBuf : '•'.repeat(codeBuf.length)) || '\u00a0'; }
+function codeKey(d) { if (codeBuf.length < 12) codeBuf += d; $('cpDots').textContent = (codeMode === 'set' ? codeBuf : '•'.repeat(codeBuf.length)) || '\u00a0'; }
 function codeDel() { codeBuf = codeBuf.slice(0, -1); $('cpDots').textContent = (codeMode === 'set' ? codeBuf : '•'.repeat(codeBuf.length)) || '\u00a0'; }
 const codeWrong = t => { $('cpSub').textContent = t; codeBuf = ''; $('cpDots').textContent = '\u00a0'; };
 async function submitAdminCode(c) {
   if (codeBusy) return;
+  if (codeMode === 'owner') return ownerLogin(c);
   if (codeMode === 'set') {
     if (!/^[1-9]{4,9}$/.test(c)) return codeWrong('Bitte 4 bis 9 Zahlen eintippen');
     net.hostCode = c; try { localStorage.setItem('inc-admin-set', c); } catch (e) { } net.room?.revokeAdmins?.();
     codePad(false); adminSig = ''; renderAdmin(); return toast(`Admin-Code ist jetzt ${c}. Gib ihn deinen Spielern.`, '#ffb347');
   }
   if (net.admin) return codePad(false);
-  if (!net.peerMode || !net.room?.auth) { codePad(false); return toast('Admin-Code geht nur im Mehrspieler über den Einladungslink.'); }
+  if (!net.peerMode || !net.room?.auth) { codePad(false); return toast('Admin werden geht nur, wenn der Chef online ist.'); }
   codeBusy = true; $('cpSub').textContent = 'Prüfe Code …'; const ok = await net.room.auth(c); codeBusy = false;
   if (ok === null) return codeWrong('Der Chef antwortet nicht, nochmal versuchen');
   if (!ok) return codeWrong('Falscher Code, nochmal versuchen');
@@ -1138,10 +1157,12 @@ async function submitAdminCode(c) {
   codePad(false); updateNetUI(); toast('Code richtig: Du bist jetzt Admin!', '#ffb347'); if (!adminOpen) toggleAdmin();
 }
 $('aCodeSet').onclick = () => codePad(true, 'set');
+$('ownerLogin').onclick = () => codePad(true, 'owner');
+$('aLogout').onclick = () => { try { localStorage.removeItem('inc-owner-pin'); } catch (e) { } location.reload(); };
 $('aCodeDel').onclick = () => { net.hostCode = ''; try { localStorage.removeItem('inc-admin-set'); } catch (e) { } net.room?.revokeAdmins?.(); adminSig = ''; renderAdmin(); toast('Admin-Code gelöscht. Spieler mit Code sind keine Admins mehr.'); };
 $('cpClose').onclick = () => codePad(false); $('cpDel').onclick = codeDel; $('cpOk').onclick = () => submitAdminCode(codeBuf);
 document.querySelectorAll('#codePad [data-d]').forEach(b => b.onclick = () => codeKey(b.dataset.d));
-function inviteLink() { return location.href.split('#')[0] + '#spiel-' + net.code; }
+function inviteLink() { return location.href.split('#')[0]; }
 function onPeers(ch) {
   const seen = new Set();
   for (const p of ch.peers) {
@@ -1299,7 +1320,7 @@ function renderAdmin() {
   $('aNpc').style.display = $('aAuto').style.display = net.coAdmin ? 'none' : 'block';
   if (document.activeElement !== $('aSkin')) $('aSkin').value = net.state.skin || '';
   $('aUnkick').style.display = net.state.kick.length && !net.coAdmin ? 'block' : 'none';
-  $('aCodeBox').style.display = net.peerMode && !net.coAdmin ? 'grid' : 'none';
+  $('aCodeBox').style.display = net.peerMode && !net.coAdmin ? 'grid' : 'none'; $('aLogout').style.display = net.peerMode && !net.coAdmin ? 'block' : 'none';
   $('aCodeTxt').textContent = net.hostCode ? `Admin-Code für Spieler: ${net.hostCode}` : 'Noch kein Admin-Code erstellt';
   $('aCodeDel').style.display = net.hostCode ? 'block' : 'none';
   $('aInvite').style.display = net.peerMode && net.code ? 'grid' : 'none'; if (net.code && $('aLink').value !== inviteLink()) $('aLink').value = inviteLink();
@@ -1327,7 +1348,7 @@ function renderDbg() {
 $('online').onclick = () => { dbgOpen = !dbgOpen; $('dbg').style.display = dbgOpen ? 'block' : 'none'; if (dbgOpen) renderDbg(); };
 setInterval(() => { if (dbgOpen) renderDbg(); }, 1000);
 function updateNetUI() {
-  $('online').textContent = (net.room && net.connected ? `Mehrspieler: ${net.online} online` + (net.allPeers > net.online ? ` (${net.allPeers} verbunden)` : '') : net.status || 'Einzelspieler') + (net.presErr ? ' · Sendefehler: ' + net.presErr : '') + (net.meName ? ` · Du: ${net.meName}` : '') + (net.admin ? ' · Admin' : '');
+  $('online').textContent = (net.room && net.connected ? `Mehrspieler: ${net.online} online` + (net.allPeers > net.online ? ` (${net.allPeers} verbunden)` : '') : net.status || 'Einzelspieler') + (net.presErr ? ' · Sendefehler: ' + net.presErr : '') + (net.meName ? ` · Du: ${net.meName}` : '') + (net.admin ? (net.coAdmin ? ' · Admin' : ' · Chef') : '');
   $('adminBtn').style.display = started && !net.kicked ? 'block' : 'none';
   $('frozen').style.display = frozenMe() ? 'block' : 'none';
 }

@@ -45,8 +45,8 @@ canvas#c{display:block;position:fixed;inset:0;width:100%;height:100%}
 #progress b{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--pink),var(--sun))}
 #help{position:absolute;left:12px;bottom:12px;font-size:14px;line-height:1.8}
 #fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .25s}
-.start{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(180deg,#1b0f3a 0%,#6b1f6e 48%,#ff6b5a 72%,#ffb347 100%);z-index:5;padding:20px}
-.start .card{max-width:640px;text-align:center}
+.start{position:fixed;inset:0;display:grid;place-items:start center;overflow-y:auto;background:linear-gradient(180deg,#1b0f3a 0%,#6b1f6e 48%,#ff6b5a 72%,#ffb347 100%);z-index:5;padding:20px}
+.start .card{max-width:640px;margin:auto 0;text-align:center}
 .start h1{font:clamp(52px,11vw,104px)/.95 "Russo One";margin:0;color:#fff;text-shadow:0 0 24px var(--pink),0 6px 0 #2a0b3d}
 .start .tag{font-size:20px;margin:10px 0 22px;color:#ffe9c7}
 .start .keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:6px 22px;text-align:left;background:rgba(18,8,40,.55);padding:16px 18px;border-radius:12px;font-size:16px}
@@ -134,7 +134,7 @@ canvas#c{touch-action:none}
     <p id="aStatus"></p>
     <div id="aInvite" class="ainv" style="display:none"><span>Einladungslink für Mitspieler:</span><input id="aLink" readonly><button id="aCopy">Link kopieren</button></div>
     <div class="acode" id="aCodeBox"><span id="aCodeTxt"></span><button id="aCodeSet">Code erstellen</button><button id="aCodeDel" class="warn">Code löschen</button></div>
-    <div class="aglob"><button id="aFreeze">Alle einfrieren</button><button id="aFly">Fliegen an (G)</button><button id="aCash">Mir 1.000 € geben</button><button id="aJailGo">Zum Bannraum gehen</button><button id="aGold">Gold-Event starten</button><button id="aNeon">Neon-Event starten</button><button id="aWinter">Winter-Event starten</button><button id="aAuto">Auto-Events alle 5 Min: AUS</button><button id="aNpc">Admin an NPC geben (Test)</button><label class="aslab">Skin für alle <select id="aSkin"><option value="">Jeder wählt selbst</option><option value="normal">Normal</option><option value="gold">Gold</option><option value="neon">Neon</option><option value="polizei">Polizei</option><option value="anzug">Anzug</option><option value="sportler">Sportler</option><option value="astronaut">Astronaut</option></select></label><button id="aUnkick">Gekickte wieder reinlassen</button></div>
+    <div class="aglob"><button id="aFreeze">Alle einfrieren</button><button id="aFly">Fliegen an (G)</button><button id="aCash">Mir 1.000 € geben</button><button id="aJailGo">Zum Bannraum gehen</button><button id="aGold">Gold-Event starten</button><button id="aNeon">Neon-Event starten</button><button id="aWinter">Winter-Event starten</button><button id="aAuto">Auto-Events alle 5 Min: AUS</button><button id="aNpc">Admin an NPC geben (Test)</button><label class="aslab">Skin für alle <select id="aSkin"><option value="">Jeder wählt selbst</option><option value="normal">Normal</option><option value="gold">Gold</option><option value="neon">Neon</option><option value="polizei">Polizei</option><option value="anzug">Anzug</option><option value="sportler">Sportler</option><option value="astronaut">Astronaut</option></select></label><button id="aUnkick">Gekickte wieder reinlassen</button><button id="aLogout">Chef auf diesem Gerät abmelden</button></div>
     <div id="adminList"></div>
   </div>
 </div>
@@ -154,6 +154,7 @@ canvas#c{touch-action:none}
       <div><kbd>K</kbd> Skins kaufen &amp; wählen</div>
     </div>
     <label class="nick">Dein Name <input id="nick" maxlength="20" autocomplete="off" placeholder="z. B. Normann"></label>
+    <button id="ownerLogin" type="button" style="margin-top:8px;background:none;border:0;color:#ffd9a0;text-decoration:underline;font:14px 'Barlow Semi Condensed';cursor:pointer;min-height:32px">Chef-Login (nur für den Ersteller)</button>
     <div id="loadbar"><b></b></div>
     <button id="play" disabled>Lädt …</button>
     <small>Mehrspieler für eingeladene Mitspieler · Bäume &amp; Brunnen: Kenney (kenney.nl) · Pfeiltasten gehen auch</small>
