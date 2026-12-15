@@ -927,6 +927,150 @@ function updateSea(dt) {
 }
 
 
+// ---------------------------------------------------------------- KAIJU REX: original giant monster-lizard statue in the villa front yard
+function buildStatue() {
+  const S0 = new V3(VILLA.x - 36, 0, -17), g = new THREE.Group(); g.position.copy(S0); g.rotation.y = -Math.PI * .4; scene.add(g);
+  const bronze = new THREE.MeshPhysicalMaterial({ color: '#4a6b58', metalness: .75, roughness: .42, clearcoat: .4, clearcoatRoughness: .5 });
+  const belly = new THREE.MeshPhysicalMaterial({ color: '#8a7a4a', metalness: .85, roughness: .35 });
+  const gold = mat('#e0b23c', { metalness: 1, roughness: .22 }), marble = new THREE.MeshPhysicalMaterial({ color: '#efece6', roughness: .25, clearcoat: .5 });
+  const crystal = new THREE.MeshPhysicalMaterial({ color: '#7af0ff', emissive: '#19e3ff', emissiveIntensity: 1.6, roughness: .1, metalness: 0, transmission: .3 });
+  const eyeM = new THREE.MeshStandardMaterial({ color: '#ff6a00', emissive: '#ff4a00', emissiveIntensity: 3 });
+  const cap = (r, l, m, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sz = 1) => { const o = new THREE.Mesh(new THREE.CapsuleGeometry(r, l, 8, 16), m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.scale.set(sx, 1, sz); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+  const cone = (r, h, m, x, y, z, rx = 0, ry = 0, rz = 0, seg = 8) => { const o = new THREE.Mesh(new THREE.ConeGeometry(r, h, seg), m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; g.add(o); return o; };
+  // pedestal
+  const ped = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.6, 1.4, 40), marble); ped.position.y = .7; ped.castShadow = ped.receiveShadow = true; g.add(ped);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(4.25, .08, 8, 60), gold); rim.rotation.x = Math.PI / 2; rim.position.y = 1.4; g.add(rim);
+  const pl = new THREE.MeshStandardMaterial({ map: signTex('KAIJU REX', 'Wächter der Insel', '#14110a', '#f1c84b', true), emissive: '#ffffff', emissiveIntensity: .3 }); pl.emissiveMap = pl.map;
+  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(3.2, .8), pl); plaque.position.set(0, .72, 4.62); plaque.rotation.x = -.08; g.add(plaque);
+  const Y = 1.4;
+  // legs and feet
+  for (const s of [-1, 1]) {
+    cap(1.05, 1.6, bronze, s * 1.35, Y + 2.6, -.2, .35, 0, s * .12);
+    cap(.7, 1.6, bronze, s * 1.45, Y + 1.15, .25, -.35);
+    const foot = cap(.6, 1.1, bronze, s * 1.5, Y + .35, .75, Math.PI / 2, 0, 0, 1.2, .8);
+    for (const t of [-.35, 0, .35]) cone(.14, .5, gold, s * 1.5 + t, Y + .25, 1.75, Math.PI / 2);
+  }
+  // body leaning slightly forward
+  cap(1.9, 3.4, bronze, 0, Y + 5.2, -.3, -.28);
+  cap(1.35, 2.8, belly, 0, Y + 5, .55, -.28, 0, 0, 1, .6);
+  // neck + head with open jaw, four horns
+  cap(1.05, 1.6, bronze, 0, Y + 8.1, .55, -.5);
+  const head = new THREE.Group(); head.position.set(0, Y + 9.3, 1.35); head.rotation.x = -.35; g.add(head);
+  const hcap = (r, l, m, x, y, z, rx, sx = 1, sz = 1) => { const o = new THREE.Mesh(new THREE.CapsuleGeometry(r, l, 8, 16), m); o.position.set(x, y, z); o.rotation.x = rx; o.scale.set(sx, 1, sz); o.castShadow = true; head.add(o); return o; };
+  hcap(.85, 1.3, bronze, 0, .2, .4, Math.PI / 2, 1.1, .85);
+  hcap(.6, 1.4, bronze, 0, .15, 1.3, Math.PI / 2 - .05, 1, .8);
+  hcap(.5, 1.3, belly, 0, -.55, 1.1, Math.PI / 2 + .45, .95, .6);
+  const mouth = new THREE.Mesh(new THREE.SphereGeometry(.45, 12, 8), new THREE.MeshStandardMaterial({ color: '#3a0a08', emissive: '#ff3a10', emissiveIntensity: 1.2 })); mouth.position.set(0, -.2, 1.5); mouth.scale.set(1, .5, 1.4); head.add(mouth);
+  for (let k = 0; k < 6; k++) for (const s of [-1, 1]) { const t = new THREE.Mesh(new THREE.ConeGeometry(.07, .26, 6), mat('#f4efe0', { roughness: .4 })); t.position.set(s * (.42 - k * .03), -.05, .9 + k * .2); t.rotation.x = Math.PI; head.add(t); }
+  for (const s of [-1, 1]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(.15, 12, 8), eyeM); e.position.set(s * .55, .55, .95); head.add(e);
+    for (const [hx, hy, len, tilt] of [[.45, .7, 1.4, .5], [.75, .35, 1, .9]]) { const h = new THREE.Mesh(new THREE.ConeGeometry(.16, len, 8), gold); h.position.set(s * hx, hy + .3, -.2); h.rotation.set(-1.0, 0, -s * tilt); head.add(h); }
+  }
+  // arms with claws
+  for (const s of [-1, 1]) {
+    cap(.5, 1.3, bronze, s * 2, Y + 6.3, .9, -.9, 0, s * .5);
+    cap(.4, 1.1, bronze, s * 2.3, Y + 5.6, 1.9, -1.9, 0, s * .2);
+    for (const t of [-.2, 0, .2]) cone(.08, .4, gold, s * 2.4 + t, Y + 5.2, 2.55, Math.PI / 2 + .6);
+  }
+  // tail curling on the ground behind
+  const tailPts = [[0, 3.2, -2.2], [0, 2.2, -3.8], [.6, 1.4, -5.4], [1.8, .9, -6.6], [3.4, .7, -7.0], [4.8, .7, -6.2], [5.4, .8, -4.8]].map(([x, y, z]) => new V3(x, Y + y, z));
+  const curve = new THREE.CatmullRomCurve3(tailPts), N = 26;
+  for (let k = 0; k <= N; k++) {
+    const u = k / N, p = curve.getPointAt(u), r = 1.35 * (1 - u) + .18;
+    const sp = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), bronze); sp.position.copy(p); sp.castShadow = true; g.add(sp);
+    if (k % 2 === 0 && k < N) { const c = new THREE.Mesh(new THREE.OctahedronGeometry(r * .55 + .1, 0), crystal); c.position.copy(p).add(new V3(0, r * .95, 0)); c.scale.set(.5, 1.6, .9); g.add(c); }
+  }
+  // glowing crystal spines along the back
+  for (let k = 0; k < 9; k++) { const t = k / 8, y = Y + 9.3 - t * 6.2, z = -.2 - t * 1.6 - Math.sin(t * Math.PI) * .6, sz = 1.25 - Math.abs(t - .45) * 1.2; const c = new THREE.Mesh(new THREE.OctahedronGeometry(.45 * sz + .15, 0), crystal); c.position.set(0, y, z); c.scale.set(.45, 1.9, 1); c.rotation.x = -.6 - t * .5; g.add(c); }
+  addBoxC('out', S0.x, S0.z, 4.8, 4.8);
+  const glow = new THREE.PointLight('#19e3ff', 0, 18, 1.6); glow.position.set(0, Y + 6, -2.5); g.add(glow);
+  const spot = new THREE.SpotLight('#ffe2b0', 0, 30, .5, .5, 1.2); spot.position.set(0, .2, 10); spot.target.position.set(0, Y + 8.5, 0); g.add(spot, spot.target);
+  let roarT = 0;
+  spinners.push((dt, t) => { if (player.loc !== 'out') return; const near = player.pos.distanceTo(S0) < 140; const night = atmo.lampOn || 0; glow.intensity = near ? night * 30 + 4 : 0; spot.intensity = near ? night * 70 : 0; roarT = Math.max(0, roarT - dt); crystal.emissiveIntensity = 1.2 + Math.sin(t * 2) * .4 + roarT * 6; eyeM.emissiveIntensity = 3 + roarT * 10; });
+  interacts.push({ loc: 'out', pos: S0.clone().add(new V3(0, 0, 0)), r: 7.5, label: 'KAIJU REX bewundern', fn: () => { roarT = 1.5; roar(); toast('🦖 KAIJU REX, Wächter der Insel. Aus Bronze, Gold und Neon-Kristall.', '#19e3ff'); } });
+}
+function roar() {
+  const ctx = audio.ctx; if (!ctx || audio.muted) return; const t = ctx.currentTime;
+  const s = ctx.createBufferSource(); s.buffer = audio.noise; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(180, t + 1.6);
+  const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(45, t + 1.6);
+  const gn = ctx.createGain(); gn.gain.setValueAtTime(.0001, t); gn.gain.exponentialRampToValueAtTime(.35, t + .15); gn.gain.exponentialRampToValueAtTime(.0001, t + 1.8);
+  s.connect(f); o.connect(f); f.connect(gn).connect(audio.master || ctx.destination); s.start(t); o.start(t); s.stop(t + 1.9); o.stop(t + 1.9);
+}
+
+// ---------------------------------------------------------------- jump parcours over the sea: checkpoints, timer, 100 € coins
+const PK = { plats: [], coins: [], cps: [], active: false, t: 0, running: false, cp: 0, got: 0, best: +(localStorage.getItem('inc-pk-best') || 0), on: null, done: false };
+function buildParkour() {
+  let x = 330, z = 92, y = 14, dir = 0; const DIRS = [[1, 0], [.7, .7], [1, 0], [.7, -.7]];
+  const cols = ['#19e3c6', '#ff3d8b', '#ffd23f', '#b66bff'];
+  const add = (cx, cz, cy, w, d, opt = {}) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, .5, d), new THREE.MeshStandardMaterial({ color: opt.cp ? '#1c1430' : '#12101c', roughness: .35, metalness: .4, emissive: opt.col || '#19e3c6', emissiveIntensity: .08 }));
+    m.position.set(cx, cy - .25, cz); m.castShadow = m.receiveShadow = true; scene.add(m);
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: opt.col || '#19e3c6' })); m.add(e);
+    const pl = { m, x: cx, z: cz, y: cy, w, d, x0: cx, z0: cz, mv: opt.mv || 0, ax: opt.ax || [0, 0], ph: opt.ph || 0, dx: 0, dz: 0, i: PK.plats.length, cp: opt.cp };
+    PK.plats.push(pl); return pl;
+  };
+  const start = add(x, z, y, 7, 7, { col: '#7dffb0', cp: true }); PK.cps.push(start); PK.start = start;
+  const sg = new THREE.MeshStandardMaterial({ map: signTex('JUMP PARCOURS', 'Leertaste springen · Shift sprinten', '#0d0a16', '#7dffb0', true), emissive: '#ffffff', emissiveIntensity: .8 }); sg.emissiveMap = sg.map;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.5), sg); sign.position.set(x - 3.4, y + 2.4, z); sign.rotation.y = Math.PI / 2; scene.add(sign);
+  let prev = start, k = 0;
+  const N = 36;
+  for (let i = 1; i <= N; i++) {
+    if (i % 6 === 0) dir = (dir + 1) % 4;
+    const [ux, uz] = DIRS[dir], cp = i % 12 === 0, last = i === N;
+    const w = cp || last ? 6 : i % 5 === 2 ? 2 : 3.2, d = cp || last ? 6 : i % 5 === 2 ? 2 : 3.2, gap = 1.6 + ((i * 37) % 10) / 10 * 1.4;
+    const dist = Math.max(prev.w, prev.d) / 2 + Math.max(w, d) / 2 + gap;
+    x += ux * dist; z += uz * dist; y += ((i * 53) % 7) / 10;
+    const mv = !cp && !last && i % 7 === 3 ? 1 : 0;
+    const pl = add(x, z, y, w, d, { col: cp ? '#7dffb0' : last ? '#ffd23f' : cols[i % 4], cp: cp || last, mv, ax: [-uz, ux], ph: i });
+    if (cp) PK.cps.push(pl);
+    // coin over the gap, and one on every third platform
+    const mx = (prev.x + x) / 2, mz = (prev.z + z) / 2, my = Math.max(prev.y, y) + 1.1;
+    const placeCoin = (cx, cy, cz) => { const c = new THREE.Mesh(coinGeo, coinMat); c.position.set(cx, cy, cz); c.scale.setScalar(.7); scene.add(c); PK.coins.push({ m: c, got: false }); };
+    placeCoin(mx, my, mz); if (i % 3 === 0 && !mv) placeCoin(x, y + 1, z);
+    prev = pl; k++;
+    if (last) { PK.goal = pl; const cup = new THREE.Group(); const gold = mat('#e0b23c', { metalness: 1, roughness: .2, emissive: '#5a3c00', emissiveIntensity: .5 }); cyl(.5, .3, .6, gold, 0, .3, 0, cup); cyl(.15, .15, .6, gold, 0, .9, 0, cup); const bowl = new THREE.Mesh(new THREE.SphereGeometry(.6, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), gold); bowl.rotation.x = Math.PI; bowl.position.y = 1.7; cup.add(bowl); cup.position.set(x + 1.5, y, z + 1.5); scene.add(cup); PK.cup = cup; }
+  }
+  // checkpoint rings
+  for (const c of PK.cps.slice(1)) { const r = new THREE.Mesh(new THREE.TorusGeometry(2.2, .12, 8, 40), new THREE.MeshStandardMaterial({ color: '#7dffb0', emissive: '#7dffb0', emissiveIntensity: 2 })); r.position.set(c.x, c.y + 2.4, c.z); r.rotation.y = Math.PI / 2; scene.add(r); c.ring = r; }
+  const b = PK.plats.reduce((a, p) => ({ x0: Math.min(a.x0, p.x), x1: Math.max(a.x1, p.x), z0: Math.min(a.z0, p.z), z1: Math.max(a.z1, p.z) }), { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 }); PK.box = b;
+  TP_SPOTS.parkour = () => ['out', new V3(start.x + 1.5, 0, start.z)];
+}
+function platAt(x, z, y) { // top of the platform under (x,z) that is not above the feet
+  let best = -1e9, hit = null;
+  for (const p of PK.plats) if (Math.abs(x - p.x) < p.w / 2 + .25 && Math.abs(z - p.z) < p.d / 2 + .25 && p.y <= y + .4 && p.y > best) { best = p.y; hit = p; }
+  PK.on = hit; return best;
+}
+function nearParkour(x, z) { const b = PK.box; return b && x > b.x0 - 30 && x < b.x1 + 30 && z > b.z0 - 30 && z < b.z1 + 30; }
+function pkHud() {
+  const el = $('pkHud'); if (!PK.active) { el.style.display = 'none'; return; }
+  el.style.display = 'block'; const t = PK.t, f = v => `${Math.floor(v / 60)}:${(v % 60).toFixed(1).padStart(4, '0')}`;
+  el.innerHTML = `<b>🏃 Parcours</b> ⏱ ${f(t)}${PK.best ? ` · Rekord ${f(PK.best)}` : ''}<br>🪙 ${PK.got}/${PK.coins.length} · Checkpoint ${PK.cp + 1}/${PK.cps.length}${PK.running ? '' : PK.done ? ' · 🏆 Ziel!' : ' · Los geht’s, wenn du springst'}`;
+}
+function pkReset() { PK.t = 0; PK.running = false; PK.done = false; PK.cp = 0; PK.got = 0; for (const c of PK.coins) { c.got = false; c.m.visible = true; } }
+function updateParkour(dt) {
+  const me = player, t = performance.now() / 1000;
+  for (const p of PK.plats) if (p.mv) { const o = Math.sin(t * .9 + p.ph) * 2.6, nx = p.x0 + p.ax[0] * o, nz = p.z0 + p.ax[1] * o; p.dx = nx - p.x; p.dz = nz - p.z; p.x = nx; p.z = nz; p.m.position.set(nx, p.y - .25, nz); }
+  for (const c of PK.coins) if (!c.got) c.m.rotation.y = t * 3;
+  if (PK.cup) PK.cup.rotation.y = t;
+  const inArea = me.loc === 'out' && me.mode !== 'car' && !me.fly && nearParkour(me.pos.x, me.pos.z);
+  if (inArea !== PK.active) { PK.active = inArea; if (inArea) pkReset(); pkHud(); }
+  if (!PK.active) return;
+  const cp = PK.cps[PK.cp];
+  if (PK.on && PK.on.mv && me.y <= PK.on.y + .05) { me.pos.x += PK.on.dx; me.pos.z += PK.on.dz; }
+  if (PK.on && me.y <= PK.on.y + .05) {
+    if (PK.on === PK.start && !PK.running && PK.done) pkReset();
+    if (PK.on !== PK.start && !PK.running && !PK.done) { PK.running = true; }
+    const ci = PK.cps.indexOf(PK.on); if (ci > PK.cp) { PK.cp = ci; sfx('pling'); toast(`✅ Checkpoint ${ci + 1} erreicht!`, '#7dffb0'); }
+    if (PK.on === PK.goal && PK.running) { PK.running = false; PK.done = true; const rec = !PK.best || PK.t < PK.best; if (rec) { PK.best = PK.t; try { localStorage.setItem('inc-pk-best', PK.t.toFixed(2)); } catch (e) { } } toast(`🏆 Ziel! Zeit ${PK.t.toFixed(1)} s · ${PK.got} Münzen${rec ? ' · NEUER REKORD!' : ''}`, '#ffd23f'); sfx('ding'); }
+  }
+  if (PK.running) PK.t += dt;
+  for (const c of PK.coins) if (!c.got && c.m.position.distanceTo(_t.set(me.pos.x, me.y + 1, me.pos.z)) < 1.25) { c.got = true; c.m.visible = false; PK.got++; stats.cash += 100; sfx('pling'); toast('🪙 +100 €', '#ffd23f'); }
+  if (me.y < cp.y - 7) { // fell: back to the last checkpoint
+    fade(() => { me.pos.set(cp.x, 0, cp.z); me.y = cp.y; me.vy = 0; }); me.vy = 0; me.y = cp.y; toast('Runtergefallen! Zurück zum Checkpoint.', '#ff6b6b');
+  }
+  pkHud();
+}
+
 // ---------------------------------------------------------------- VIP lounge (42nd floor of the VIP tower): elevator, couches, bar, arcade
 const ARCADE = [
   { id: 'race', name: 'NEON RUSH', sub: 'Autorennen', col: '#19e3c6' },
@@ -2139,7 +2283,7 @@ const TP_SPOTS = { city: () => ['out', shopDoors.bank.pos.clone().add(new V3(4, 
 function teleportSpot(k) {
   const t = TP_SPOTS[k]?.(); if (!t || net.jailed) return; const [loc, pos] = t; if (ride || mini) return toast('Erst die Fahrt oder das Spiel beenden.');
   leaveCar(); player.fly = false; action = null; closeMenu();
-  fade(() => { if (player.loc === 'out' && loc !== 'out') player.outsidePos = { pos: player.pos.clone(), yaw: player.yaw }; applyLocation(loc); player.pos.copy(pos); player.y = loc === 'out' ? Math.max(0, groundY(pos.x, pos.z, 'out')) : 0; player.vy = 0; camYaw = player.yaw; });
+  fade(() => { if (player.loc === 'out' && loc !== 'out') player.outsidePos = { pos: player.pos.clone(), yaw: player.yaw }; applyLocation(loc); player.pos.copy(pos); player.y = loc === 'out' ? Math.max(0, groundY(pos.x, pos.z, 'out'), nearParkour(pos.x, pos.z) ? platAt(pos.x, pos.z, 999) : 0) : 0; player.vy = 0; camYaw = player.yaw; });
 }
 document.querySelectorAll('[data-tp]').forEach(b => b.onclick = () => teleportSpot(b.dataset.tp));
 // --- phone (all players): teleport + newspaper; VIP section: fly + dance bomb
@@ -2732,7 +2876,7 @@ function updateFoot(dt) {
     me.pos.x = clamp(me.pos.x, r.base.x - r.W / 2 + .6, r.base.x + r.W / 2 - .6); me.pos.z = clamp(me.pos.z, r.base.z - r.D / 2 + .6, r.base.z + r.D / 2 - .6);
   }
   // jump
-  const gy = groundY(me.pos.x, me.pos.z, me.loc);
+  const gy = me.loc === 'out' && nearParkour(me.pos.x, me.pos.z) ? Math.max(groundY(me.pos.x, me.pos.z, me.loc), platAt(me.pos.x, me.pos.z, me.y)) : groundY(me.pos.x, me.pos.z, me.loc);
   if (K(' ') && me.y <= gy + .01 && !me.swim) me.vy = 6;
   if (me.swim && gy > me.y + .5) me.vy = Math.max(me.vy, 7); // climb out at the quay
   me.vy -= 20 * dt; me.y += me.vy * dt; if (me.y < gy) { me.y = gy; me.vy = 0; }
@@ -2916,7 +3060,7 @@ function step(dt) {
   else { me.pos.copy(pc.pos); }
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
   if (!net.state.frozen) { updatePeds(dt); for (const n of roomNPCs) n.mixer.update(dt); }
-  updateThrow(dt); updateAtmosphere(dt); updateIce(); updateSea(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
+  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateIce(); updateSea(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
   if (!!SKINS[mySkin()]?.suit !== !!me.ch.suit && (REAL.m.length + REAL.f.length)) rebuildPlayer();
   player.ch.setLook(mySkin(), frozenMe()); player.ch.setScarf(myScarf && hasScarf());
   if (coins.length) { const p = me.mode === 'car' ? pc.pos : me.pos; const t2 = performance.now() / 1000;
@@ -2974,6 +3118,8 @@ async function boot() {
   buildSea();
   buildFunPark();
   buildVipLounge();
+  buildStatue();
+  buildParkour();
   // the player's car and a few parked cars
   makeCar('sports', '#b3121b', -30, 3.5, Math.PI / 2);
   makeCar('sports', '#f2b705', -S - 24, -RW - 1.2 + 9.5, Math.PI / 2).fuel = 25;
@@ -2989,7 +3135,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
