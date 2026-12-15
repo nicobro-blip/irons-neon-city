@@ -1339,8 +1339,11 @@ function shirtTex(base, kind, acc) {
     g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(0, h - 6, w, 6); });
   shirtCache.set(key, t); return t;
 }
-function makeCharacter(shirt, rng = Math.random, gender) {
-  if (REAL.m.length + REAL.f.length) return makeRealCharacter(shirt, rng, gender);
+function makeCharacter(shirt, rng = Math.random, gender, suit) {
+  if (REAL.m.length + REAL.f.length) { const ch = makeRealCharacter(shirt, rng, gender, suit); ch.suit = !!suit; return ch; }
+  const pc = makeProcCharacter(shirt, rng, gender); pc.setScarf = () => { }; pc.suit = !!suit; return pc;
+}
+function makeProcCharacter(shirt, rng = Math.random, gender) {
   const P = a => a[Math.floor(rng() * a.length)];
   const r0 = rng(), female = gender ? gender === 'f' : r0 < .5, skinCol = P(SKIN), hairCol = P(HAIR), shirtCol = shirt || P(['#e8e8e8', '#b23a48', '#3a6ea5', '#f2c14e', '#2a9d8f', '#ffffff', '#333', '#7b5cff', '#ff7a45', '#3d6b4a']);
   const skin = new THREE.MeshPhysicalMaterial({ color: skinCol, roughness: .55, sheen: .4, sheenColor: '#ffb8a0', sheenRoughness: .6 });
@@ -1398,17 +1401,17 @@ const REAL_FILES = Q.photo ? ['m1', 'm2', 'm3', 'm4', 'm5', 'f1', 'f2', 'f3', 'f
 async function loadPeople() {
   await Promise.all(REAL_FILES.map(n => loader.loadAsync(`models/people/${n}.glb`).then(g => {
     g.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
-    REAL[n[0]].push(g);
+    g.id = n; REAL[n[0]].push(g);
   }).catch(e => console.warn('Person nicht geladen', n, e))));
 }
 const REAL_CLIP = { idle: 'Idle', walk: 'Walk', run: 'Run', jump: 'Jump', dance: 'Dance (groove)', dance2: 'Dance (party bounce)', swim: 'Swim forward (front crawl)', static: 'Knockdown', getup: 'Get up (from back)', wave: 'Wave' };
 const SKIN_PARTS = /^(skin|skin details|eyes|eyebrows|eyelashes|teeth|tongue|mouth)$/i;
-function roleOf(name) { const n = name.toLowerCase(); if (SKIN_PARTS.test(n)) return n === 'skin' ? 'skin' : 'face'; if (n.includes('hair')) return 'hair'; if (/shoe|sole|sneaker|boot|flip|slide|heel|strap/.test(n)) return 'shoe'; if (/trouser|pants|shorts|jeans|skirt|legging/.test(n)) return 'pants'; return 'cloth'; }
-function makeRealCharacter(shirt, rng = Math.random, gender) {
+function roleOf(name) { const n = name.toLowerCase(); if (SKIN_PARTS.test(n)) return n === 'skin' ? 'skin' : 'face'; if (n.includes('hair')) return 'hair'; if (/shoe|sole|sneaker|boot|flip|slide|heel|strap|oxford/.test(n)) return 'shoe'; if (/briefcase|watch/.test(n)) return 'bag'; if (/jacket|outfit|blazer|coat|buttons/.test(n)) return 'jacket'; if (/shirt|tie/.test(n)) return 'shirt'; if (/trouser|pants|shorts|jeans|skirt|legging/.test(n)) return 'pants'; return 'cloth'; }
+function makeRealCharacter(shirt, rng = Math.random, gender, suit) {
   const g = gender || (rng() < .5 ? 'm' : 'f'), list = REAL[g].length ? REAL[g] : REAL[g === 'm' ? 'f' : 'm'];
-  const src = list[Math.floor(rng() * list.length)]; const model = SkeletonUtils.clone(src.scene);
+  const src = (suit && list.find(x => x.id === (g === 'm' ? 'm5' : 'f1'))) || list[Math.floor(rng() * list.length)]; const model = SkeletonUtils.clone(src.scene);
   const root = new THREE.Group(); root.add(model); scene.add(root);
-  const parts = []; model.traverse(o => { if (o.isMesh) { if (shirt && roleOf(o.material.name) === 'cloth' && rng() < .5) { o.material = o.material.clone(); o.material.color.lerp(new THREE.Color(shirt), .35); } parts.push([o, roleOf(o.material.name), o.material]); } });
+  const parts = []; model.traverse(o => { if (o.isMesh && suit && /briefcase/i.test(o.material.name)) o.visible = false; if (o.isMesh) { if (shirt && roleOf(o.material.name) === 'cloth' && rng() < .5) { o.material = o.material.clone(); o.material.color.lerp(new THREE.Color(shirt), .35); } parts.push([o, roleOf(o.material.name), o.material]); } });
   const mixer = new THREE.AnimationMixer(model), acts = {};
   for (const [k, n] of Object.entries(REAL_CLIP)) { const c = src.animations.find(a => a.name === n); if (c) acts[k] = mixer.clipAction(c); }
   for (const k of ['static', 'getup', 'jump']) if (acts[k]) { acts[k].setLoop(THREE.LoopOnce); acts[k].clampWhenFinished = true; }
@@ -1425,12 +1428,41 @@ function makeRealCharacter(shirt, rng = Math.random, gender) {
     },
     mixer: { update(dt) { if (!root.visible) return; const d2 = root.position.distanceToSquared(camera.position); if (d2 > 14000 && (ch.skip = (ch.skip || 0) + 1) % 4) return; mixer.update(d2 > 14000 ? dt * 4 : dt); } } };
   ch.setLook = (sk, ice) => { const key = (ice ? 'ice' : '') + '|' + (sk || 'normal'); if (ch.look === key) return; ch.look = key; ch.ice = !!ice;
-    for (const [o, role, base] of parts) { const r = role === 'face' ? null : role; o.material = ice ? ICE : (r && SKINS[sk]?.[r]) || base; } };
+    const S = SKINS[sk] || {}; for (const [o, role, base] of parts) { const r = role === 'face' ? null : role; o.material = ice ? ICE : (r && (S[r] || ((r === 'jacket' || r === 'shirt') && S.cloth))) || base; } };
+  ch.setScarf = on => { if (!!ch.scarf === !!on) return; if (ch.scarf) { ch.scarf.parent?.remove(ch.scarf); ch.scarf = null; } if (on) { let neck = null; model.traverse(o => { if (!neck && o.isBone && /neck/i.test(o.name)) neck = o; }); if (neck) { ch.scarf = makeScarf(); neck.add(ch.scarf); } } };
   ch.play('idle'); return ch;
 }
 // skins: role -> material (missing role keeps the person's own look)
 const M2 = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .7, ...o });
 const GOLD = M2('#e0b23c', { metalness: 1, roughness: .22 });
+function suitMat(base, line, kind, velvet) {
+  const t = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 2500; k++) { g.fillStyle = `rgba(${Math.random() < .5 ? '255,255,255' : '0,0,0'},.05)`; g.fillRect(Math.random() * w, Math.random() * h, 2, 1); }
+    if (kind === 'pin' || kind === 'neon') { g.strokeStyle = line; g.lineWidth = kind === 'neon' ? 3 : 1.6; g.globalAlpha = kind === 'neon' ? 1 : .75; for (let x = 8; x < w; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } g.globalAlpha = 1; }
+    if (kind === 'snow') { g.strokeStyle = line; g.lineWidth = 2; for (let k = 0; k < 7; k++) { const cx = (k * 97) % w + 20, cy = (k * 61) % h + 20, r = 10 + (k % 3) * 4; for (let a = 0; a < 6; a++) { const an = a * Math.PI / 3; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(an) * r, cy + Math.sin(an) * r); g.stroke(); } } }
+  }, [6, 6]);
+  const o = { map: t, roughness: velvet ? .85 : .5 };
+  if (kind === 'neon') { o.emissive = '#ffffff'; o.emissiveMap = t; o.emissiveIntensity = .9; }
+  if (velvet) { o.sheen = 1; o.sheenColor = new THREE.Color(line); o.sheenRoughness = .4; }
+  if (kind === 'snow') { o.clearcoat = .6; o.emissive = '#3a6f9a'; o.emissiveIntensity = .15; }
+  return new THREE.MeshPhysicalMaterial(o);
+}
+let scarfMat = null;
+function makeScarf() {
+  scarfMat ||= new THREE.MeshPhysicalMaterial({ roughness: .95, sheen: 1, sheenColor: new THREE.Color('#ffe6b0'), sheenRoughness: .6, map: canvasTex(128, 256, (g, w, h) => {
+    const cols = ['#b3121b', '#e0b23c', '#f4efe6', '#b3121b', '#0d1a45'];
+    for (let y = 0; y < h; y += 8) { g.fillStyle = cols[Math.floor(y / 32) % cols.length]; g.fillRect(0, y, w, 8); }
+    g.fillStyle = 'rgba(0,0,0,.12)'; for (let y = 0; y < h; y += 4) for (let x = (y / 4 % 2) * 4; x < w; x += 8) g.fillRect(x, y, 3, 3);
+  }) });
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(.07, .024, 10, 28), scarfMat); ring.rotation.x = Math.PI / 2 - .25; ring.position.set(0, .035, .01); ring.scale.set(1.08, 1, 1.15); g.add(ring);
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(.09, .34, .022), scarfMat); tail.position.set(.045, -.11, .125); tail.rotation.set(-.35, 0, .1); g.add(tail);
+  const tail2 = new THREE.Mesh(new THREE.BoxGeometry(.085, .26, .022), scarfMat); tail2.position.set(-.03, -.08, .135); tail2.rotation.set(-.4, 0, -.08); g.add(tail2);
+  const fr = mat('#e0b23c', { roughness: .9 }); for (const [t, l] of [[tail, .34], [tail2, .26]]) for (let k = 0; k < 5; k++) { const f = new THREE.Mesh(new THREE.BoxGeometry(.008, .04, .008), fr); f.position.set(-.036 + k * .018, -l / 2 - .02, 0); t.add(f); }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
 const SKINS = {
   normal: {},
   gold: { skin: GOLD, cloth: GOLD, pants: GOLD, hair: GOLD, shoe: GOLD },
@@ -1438,9 +1470,14 @@ const SKINS = {
   polizei: { cloth: M2('#27466e'), pants: M2('#141c2b'), shoe: M2('#0a0a0a', { roughness: .3 }) },
   anzug: { cloth: M2('#15171a', { roughness: .5 }), pants: M2('#15171a', { roughness: .5 }), shoe: M2('#2a1608', { roughness: .25 }) },
   sportler: { cloth: M2('#e4572e'), pants: M2('#222'), shoe: M2('#f4f4f4') },
+  chef_goldblau: { suit: true, chef: true, get cloth() { return this.jacket; }, jacket: suitMat('#0d1a45', '#e0b23c', 'pin'), shirt: M2('#e0b23c', { metalness: .9, roughness: .25 }), pants: suitMat('#0d1a45', '#e0b23c', 'pin'), shoe: M2('#0a0a0a', { roughness: .15, metalness: .3 }) },
+  
+  chef_goldrot: { suit: true, chef: true, get cloth() { return this.jacket; }, jacket: suitMat('#6e0b18', '#e8c25a', 'pin', true), shirt: M2('#e0b23c', { metalness: .9, roughness: .25 }), pants: suitMat('#4a0710', '#c99a3a', 'pin'), shoe: M2('#2a0a06', { roughness: .15, metalness: .2 }) },
+  chef_neongold: { suit: true, chef: true, get cloth() { return this.jacket; }, jacket: suitMat('#0a0a0c', '#ffd23f', 'neon'), shirt: M2('#2a1e00', { emissive: '#ffd23f', emissiveIntensity: 1.6 }), pants: suitMat('#0a0a0c', '#ffd23f', 'neon'), shoe: M2('#111', { emissive: '#ffd23f', emissiveIntensity: .6, roughness: .2 }) },
+  chef_eis: { suit: true, chef: true, get cloth() { return this.jacket; }, jacket: suitMat('#d8f1ff', '#7cc8ff', 'snow', true), shirt: M2('#a8dcff', { metalness: .6, roughness: .15, emissive: '#3a8fd0', emissiveIntensity: .4 }), pants: suitMat('#eaf7ff', '#9fd8ff', 'snow'), shoe: M2('#c9d6e2', { metalness: 1, roughness: .15 }), hair: M2('#eaf6ff', { roughness: .4, emissive: '#6ab8ff', emissiveIntensity: .25 }) },
   astronaut: { cloth: M2('#f2f2f2'), pants: M2('#e8e8e8'), shoe: M2('#9aa0a6'), hair: M2('#cfd8e3', { metalness: .6, roughness: .2 }) },
 };
-const SKIN_NAMES = { normal: 'Normal', gold: 'Gold', neon: 'Neon', polizei: 'Polizei', anzug: 'Anzug', sportler: 'Sportler', astronaut: 'Astronaut' };
+const SKIN_NAMES = { chef_goldblau: '👑 Chefanzug Gold-Blau', chef_goldrot: '👑 Chefanzug Gold-Rot', chef_neongold: '👑 Chefanzug Neon-Gold', chef_eis: '👑 Chefanzug Winter-Eis-Wonderland', normal: 'Normal', gold: 'Gold', neon: 'Neon', polizei: 'Polizei', anzug: 'Anzug', sportler: 'Sportler', astronaut: 'Astronaut' };
 const ICE = new THREE.MeshPhysicalMaterial({ color: '#bfe9ff', roughness: .08, metalness: .1, clearcoat: 1, emissive: '#3a7fb0', emissiveIntensity: .35, transparent: true, opacity: .9 });
 function setCarIce(c, on) {
   if (!!c.iced === on) return; c.iced = on;
@@ -1744,28 +1781,31 @@ function inCar(p) { return allCars().some(c => c.pos.distanceTo(p) < 2.2); }
 const net = { room: null, user: null, admin: false, myId: null, myPeer: null, remotes: new Map(), names: {}, state: { frozen: false, jail: [], kick: [], event: null, es: 1, skin: null }, jailed: false, kicked: false, sendT: 0, online: 1 };
 const frozenMe = () => net.state.frozen && !net.admin;
 let ownSkin = 'normal'; try { const v = localStorage.getItem('inc-skin'); if (SKINS[v]) ownSkin = v; } catch (e) { }
-const mySkin = () => (net.admin ? ownSkin : net.state.skin) || (hasSkin(ownSkin) ? ownSkin : 'normal');
+const mySkin = () => { const k = (net.admin ? ownSkin : net.state.skin) || ownSkin; return hasSkin(k) || (k === net.state.skin && !net.admin) ? k : 'normal'; };
+function rebuildPlayer() { const old = player.ch, vis = old.root.visible; scene.remove(old.root); player.ch = makeCharacter(null, Math.random, myGender, !!SKINS[mySkin()]?.suit); player.ch.player = true; player.ch.root.visible = vis; player.ch.play('idle'); player.ch.setLook(mySkin(), frozenMe()); player.ch.setScarf(myScarf && hasScarf()); }
 const SKIN_PRICE = { normal: 0, sportler: 50, polizei: 100, anzug: 150, astronaut: 250, neon: 400, gold: 1000 };
-let owned = ['normal']; try { const v = JSON.parse(localStorage.getItem('inc-owned') || '[]'); if (Array.isArray(v)) owned = [...new Set(['normal', ...v.filter(k => SKINS[k])])]; } catch (e) { }
-const hasSkin = k => net.admin || owned.includes(k) || !SKIN_PRICE[k];
+let owned = ['normal']; try { const v = JSON.parse(localStorage.getItem('inc-owned') || '[]'); if (Array.isArray(v)) owned = [...new Set(['normal', ...v.filter(k => SKINS[k] || k === 'scarf')])]; } catch (e) { }
+const isChef = () => net.admin && !net.coAdmin;
+const hasSkin = k => SKINS[k]?.chef ? isChef() : (net.admin || owned.includes(k) || !SKIN_PRICE[k]);
+let myScarf = false; try { myScarf = localStorage.getItem('inc-scarf') === '1'; } catch (e) { }
+const hasScarf = () => net.admin || owned.includes('scarf');
 // male or female figure: chosen on the start screen or in the skin menu (K); other players see it too
 let myGender = 'm'; try { myGender = localStorage.getItem('inc-gender') === 'f' ? 'f' : 'm'; } catch (e) { }
 function setGender(g) {
   myGender = g === 'f' ? 'f' : 'm'; try { localStorage.setItem('inc-gender', myGender); } catch (e) { }
   document.querySelectorAll('.gsel button').forEach(b => b.classList.toggle('on', b.dataset.g === myGender));
-  if (!player.ch) return; const old = player.ch, vis = old.root.visible; scene.remove(old.root);
-  player.ch = makeCharacter(null, Math.random, myGender); player.ch.player = true; player.ch.root.visible = vis; player.ch.play('idle'); player.ch.setLook(mySkin(), frozenMe());
+  if (!player.ch) return; rebuildPlayer();
   if (started) toast(myGender === 'f' ? 'Du spielst jetzt eine Frau' : 'Du spielst jetzt einen Mann', '#19e3c6');
 }
 document.querySelectorAll('.gsel button').forEach(b => { b.onclick = () => setGender(b.dataset.g); b.classList.toggle('on', b.dataset.g === myGender); });
 function skinMenu() {
   if (net.state.skin && !net.admin) return toast(`Der Chef hat „${SKIN_NAMES[net.state.skin]}“ für alle festgelegt.`);
-  openMenu('Skins', net.admin ? 'Als Chef hast du alle Skins gratis.' : 'Gekaufte Skins gehören dir. Alle Mitspieler sehen sie.', Object.keys(SKINS).map(k => {
+  openMenu('Skins', net.admin ? 'Als Chef hast du alle Skins gratis.' : 'Gekaufte Skins gehören dir. Alle Mitspieler sehen sie.', Object.keys(SKINS).filter(k => !SKINS[k].chef || isChef()).map(k => {
     const have = hasSkin(k);
     return [SKIN_NAMES[k] + (k === ownSkin ? ' (aktiv)' : have ? '' : ' kaufen'), have ? 0 : SKIN_PRICE[k], () => {
       if (!have) { owned.push(k); try { localStorage.setItem('inc-owned', JSON.stringify(owned)); } catch (e) { } toast(`Skin „${SKIN_NAMES[k]}“ gekauft!`, '#7dffb0'); }
       ownSkin = k; try { localStorage.setItem('inc-skin', k); } catch (e) { } toast('Skin: ' + SKIN_NAMES[k]); }];
-  }).concat([['Figur: Mann' + (myGender === 'm' ? ' (aktiv)' : ''), 0, () => setGender('m')], ['Figur: Frau' + (myGender === 'f' ? ' (aktiv)' : ''), 0, () => setGender('f')]]));
+  }).concat([[myScarf && hasScarf() ? '🧣 Schal ablegen' : hasScarf() ? '🧣 Schal anziehen' : '🧣 Schal kaufen', hasScarf() ? 0 : 120, () => { if (!hasScarf()) { owned.push('scarf'); try { localStorage.setItem('inc-owned', JSON.stringify(owned)); } catch (e) { } toast('Schal gekauft!', '#7dffb0'); myScarf = true; } else myScarf = !myScarf; try { localStorage.setItem('inc-scarf', myScarf ? '1' : '0'); } catch (e) { } player.ch.setScarf(myScarf); }], ['Figur: Mann' + (myGender === 'm' ? ' (aktiv)' : ''), 0, () => setGender('m')], ['Figur: Frau' + (myGender === 'f' ? ' (aktiv)' : ''), 0, () => setGender('f')]]));
 }
 const isMe = k => k && (k === net.myId || k === net.myPeer);
 const keyOf = p => p.by || p.peer;
@@ -1994,8 +2034,9 @@ function updateNet(dt) {
     const foot = s2.m === 'foot'; r.foot = foot;
     r.ch.root.visible = foot; r.ch.root.position.lerp(_t.set(x, y, z), k);
     r.ch.root.rotation.y += angDiff(r.ch.root.rotation.y, +s2.yaw || 0) * k;
-    if ((s2.gd === 'f' || s2.gd === 'm') && r.gd !== s2.gd) { r.gd = s2.gd; const vis = r.ch.root.visible, pos = r.ch.root.position.clone(); scene.remove(r.ch.root); r.ch = makeCharacter(null, hashRng(r.seed || r.peer), s2.gd); r.ch.root.position.copy(pos); r.ch.root.visible = vis; if (r.tag) r.ch.root.add(r.tag); }
-    r.ch.setLook(SKINS[s2.sk] ? s2.sk : 'normal', !!s2.ice); r.ch.play(['idle', 'walk', 'jump', 'dance', 'swim'].includes(s2.a) ? s2.a : 'idle', clamp(+s2.ts || 1, -3, 3)); if (!s2.ice) r.ch.mixer.update(dt);
+    const wantSuit = !!SKINS[s2.sk]?.suit;
+    if (((s2.gd === 'f' || s2.gd === 'm') && r.gd !== s2.gd) || wantSuit !== !!r.ch.suit) { if (s2.gd === 'f' || s2.gd === 'm') r.gd = s2.gd; const vis = r.ch.root.visible, pos = r.ch.root.position.clone(); scene.remove(r.ch.root); r.ch = makeCharacter(null, hashRng(r.seed || r.peer), r.gd, wantSuit); r.ch.root.position.copy(pos); r.ch.root.visible = vis; if (r.tag) r.ch.root.add(r.tag); }
+    r.ch.setLook(SKINS[s2.sk] ? s2.sk : 'normal', !!s2.ice); r.ch.setScarf(!!s2.sc); r.ch.play(['idle', 'walk', 'jump', 'dance', 'swim'].includes(s2.a) ? s2.a : 'idle', clamp(+s2.ts || 1, -3, 3)); if (!s2.ice) r.ch.mixer.update(dt);
     if (Array.isArray(s2.c)) {
       const [cx, cy, cz, ch2, st] = s2.c.map(Number); ensureRemoteCar(r, typeof s2.col === 'string' && /^#[0-9a-f]{6}$/i.test(s2.col) ? s2.col : '#888', !!s2.pk);
       if ([cx, cz, ch2].every(Number.isFinite)) {
@@ -2010,7 +2051,7 @@ function updateNet(dt) {
   net.sendT += dt; if (!net.room || net.kicked || net.sendT < .08) return; net.sendT = 0;
   const pc = cars[playerCarIdx], me = player; const r2 = v => Math.round(v * 100) / 100;
   const pos = me.mode === 'car' ? pc.pos : me.pos;
-  net.room.presence({ s: { p: [r2(pos.x), r2(me.mode === 'car' ? pc.y : me.y), r2(pos.z)], yaw: r2(me.mode === 'car' ? pc.heading : me.yaw), m: me.mode, l: me.loc, a: me.ch.anim, ts: r2(me.ch.ts || 1), c: [r2(pc.pos.x), r2(pc.y), r2(pc.pos.z), r2(pc.heading), r2(pc.steer)], col: pc.color, pk: !!pc.pickup, sk: mySkin(), ice: frozenMe(), gd: myGender }, nick: net.peerMode ? net.nick : undefined }).then(() => { net.sent = (net.sent || 0) + 1; if (net.presErr) { net.presErr = ''; updateNetUI(); } }).catch(e => { if (net.presErr !== e.code) { net.presErr = e.code || 'Fehler'; updateNetUI(); } });
+  net.room.presence({ s: { p: [r2(pos.x), r2(me.mode === 'car' ? pc.y : me.y), r2(pos.z)], yaw: r2(me.mode === 'car' ? pc.heading : me.yaw), m: me.mode, l: me.loc, a: me.ch.anim, ts: r2(me.ch.ts || 1), c: [r2(pc.pos.x), r2(pc.y), r2(pc.pos.z), r2(pc.heading), r2(pc.steer)], col: pc.color, pk: !!pc.pickup, sk: mySkin(), ice: frozenMe(), gd: myGender, sc: myScarf && hasScarf() ? 1 : 0 }, nick: net.peerMode ? net.nick : undefined }).then(() => { net.sent = (net.sent || 0) + 1; if (net.presErr) { net.presErr = ''; updateNetUI(); } }).catch(e => { if (net.presErr !== e.code) { net.presErr = e.code || 'Fehler'; updateNetUI(); } });
 }
 function applyAdminState(d) {
   if (!d || typeof d !== 'object') return;
@@ -2876,7 +2917,8 @@ function step(dt) {
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
   if (!net.state.frozen) { updatePeds(dt); for (const n of roomNPCs) n.mixer.update(dt); }
   updateThrow(dt); updateAtmosphere(dt); updateIce(); updateSea(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
-  me.ch.setLook(mySkin(), frozenMe());
+  if (!!SKINS[mySkin()]?.suit !== !!me.ch.suit && (REAL.m.length + REAL.f.length)) rebuildPlayer();
+  player.ch.setLook(mySkin(), frozenMe()); player.ch.setScarf(myScarf && hasScarf());
   if (coins.length) { const p = me.mode === 'car' ? pc.pos : me.pos; const t2 = performance.now() / 1000;
     for (let k = coins.length - 1; k >= 0; k--) { const c = coins[k]; c.rotation.y = t2 * 2.5 + k; c.position.y = 1.2 + Math.sin(t2 * 3 + k) * .2;
       if (me.loc === 'out' && Math.hypot(p.x - c.position.x, p.z - c.position.z) < (me.mode === 'car' ? 2.8 : 1.6) && Math.abs((me.mode === 'car' ? pc.y : me.y) - c.position.y) < 3) { scene.remove(c); coins.splice(k, 1); stats.cash += 25; toast(`+25 € Goldmünze · noch ${coins.length}`, '#ffcf33'); ding(); } } }
@@ -2947,7 +2989,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
