@@ -389,7 +389,7 @@ function pushOut(pos, r, loc) { // circle vs AABBs, returns collision normal or 
   return hit;
 }
 const inBlock = (x, z) => { if (Math.abs(x) > EXT || Math.abs(z) > EXT) return false; const lx = ((x % S) + S) % S, lz = ((z % S) + S) % S; return lx > RW && lx < S - RW && lz > RW && lz < S - RW; };
-const groundY = (x, z, loc) => loc !== 'out' ? 0 : inBlock(x, z) ? 0.15 : waterAt(x, z) ? (isWinter() ? WATER_Y + .05 : WATER_Y - 1.3) : 0;
+const groundY = (x, z, loc) => { if (loc !== 'out') return 0; if (inBlock(x, z)) return .15; if (waterAt(x, z)) return isWinter() ? WATER_Y + .05 : WATER_Y - 1.3; if (x > 1000) { const pl = poolAt(x, z); if (pl) return pl.deep ? pl.surf - 1.3 : 0; } return 0; };
 
 // ---------------------------------------------------------------- shops
 const SHOPS = [
@@ -515,6 +515,7 @@ function buildShop(shop, i, j) {
   // collision
   const hx = n.x ? D / 2 : W / 2, hz = n.x ? W / 2 : D / 2;
   addBoxC('out', row.x, row.z, hx, hz);
+  { const hrs = SHOP_HOURS[shop.id], txt = hrs ? hoursTxt(hrs) : shop.id === 'kiosk' || shop.id === 'gym' ? '24/7 geöffnet' : null; if (txt) { const hm = new THREE.MeshStandardMaterial({ map: signTex(txt, hrs ? 'Öffnungszeiten' : 'Immer offen', '#111', '#ffd23f', false), emissive: '#fff', emissiveIntensity: .35 }); hm.emissiveMap = hm.map; const hp = new THREE.Mesh(new THREE.PlaneGeometry(1.6, .45), hm); hp.position.set(2.6, 1.9, D / 2 + .1); g.add(hp); } }
   const door = row.clone().addScaledVector(n, D / 2 + 2.2);
   shopDoors[shop.id] = { pos: door, n };
   interacts.push({ loc: 'out', door: true, dr: 2.1, dir: n.clone().negate(), pos: door, r: 2.6, label: shop.id === 'vip' ? 'Fahrstuhl zur VIP-Lounge (nur VIPs)' : `${shop.name} betreten`, fn: () => shop.id === 'vip' ? vipEnter() : enterShop(shop.id) });
@@ -696,7 +697,7 @@ function buildInteriors() {
     // counter with shakes
     rb(r, 5, 1.1, 1.2, mat('#ff7a45'), 9, .55, 5.5);
     npcAt(r, 9, 7, Math.PI, 'idle', '#ffd166');
-    interacts.push({ loc: 'gym', pos: at(r, 9, 3.6), r: 2.4, label: 'Theke: Proteinshake', fn: () => openMenu('Gym-Theke', 'Frisch gemixt.', [['Proteinshake', 4, () => eat(30, 'Shake getrunken')], ['Wasser', 1, () => eat(8, 'Wasser getrunken')]]) });
+    interacts.push({ loc: 'gym', pos: at(r, 9, 3.6), r: 2.4, label: 'Theke: Proteinshake', fn: () => drinkMenu('Gym-Theke', 'Frisch gemixt.', ['shake', 'water', 'mate'], false) });
     // mats & plants
     box(5, .05, 3, mat('#e4572e'), 2, .03, 4, r.g);
   }
@@ -721,7 +722,7 @@ function buildInteriors() {
     for (let b2 = 0; b2 < 10; b2++) box(.18, .5, .18, mat(pick(['#19e3c6', '#ff3d8b', '#ffe14d', '#7dffb0']), { emissive: pick(['#19e3c6', '#ff3d8b', '#ffe14d']), emissiveIntensity: .8 }), 12.6, 1.8, -1 + b2 * .9, r.g);
     rb(r, .4, 3, 10, mat('#140822'), 12.8, 1.5, 3, false);
     npcAt(r, 12.2, 3, -Math.PI / 2, 'idle', '#19e3c6');
-    interacts.push({ loc: 'disco', pos: at(r, 9.2, 3), r: 2.4, label: 'Bar', fn: () => openMenu('Bar', 'Was darf es sein?', [['Neon-Cocktail (alkoholfrei)', 8, () => { stats.fun = Math.min(100, stats.fun + 15); toast('Spaß +15'); }], ['Energy-Mate', 4, () => eat(20, 'Energy-Mate getrunken')], ['Wasser', 2, () => eat(6, 'Wasser getrunken')]]) });
+    interacts.push({ loc: 'disco', pos: at(r, 9.2, 3), r: 2.4, label: 'Bar', fn: () => drinkMenu('Bar', 'Was darf es sein? (🍸 = mit Alkohol, nur im Spiel)', ['beer', 'sekt', 'mojito', 'sunrise', 'whisky', 'champ', 'virgin', 'mate', 'water'], false) });
     interacts.push({ loc: 'disco', pos: at(r, 0, -1), r: 3.5, label: 'Tanzen', fn: () => train('Tanzen', 'fun', 12, 6) });
     interacts.push({ loc: 'disco', pos: at(r, 0, -7.6), r: 2, label: 'DJ: Song wechseln', fn: () => { music.song = (music.song + 1) % 3; toast('Neuer Track: ' + ['Neon Nights', 'Bay Bounce', 'Sunset Drive'][music.song]); } });
     r.dancers = [];
@@ -737,8 +738,8 @@ function buildInteriors() {
     npcAt(r, 0, -3.4, 0, 'idle', '#a6ffcf');
     rb(r, 2, 2.4, .9, mat('#ddd'), -3.2, 1.2, -4.4); box(1.8, 2, .05, mat('#9fd8ff', { emissive: '#bfe8ff', emissiveIntensity: .6 }), -3.2, 1.2, -3.93, r.g);
     interacts.push({ loc: 'kiosk', pos: at(r, 0, -.6), r: 2.2, label: 'Kasse', fn: () => openMenu('Kiosk 24', 'Alles, was man unterwegs braucht.', [
-      ['Cola', 2, () => eat(10, 'Cola getrunken')], ['Chips', 3, () => eat(14, 'Chips gegessen')], ['Döner', 6, () => eat(40, 'Döner gegessen. Lecker!')],
-      ['Rubbellos', 2, scratch], ['Zeitung', 1.5, news], ['Lieferjob annehmen', 0, startJob]]) });
+      ...drinkItems(['cola', 'beer', 'mate']), ...foodMenuItems(['chips', 'doener']),
+      ['Rubbellos', 2, scratch], ['Zeitung', 1.5, news], ['Tabak & Vapes …', 0, () => setTimeout(() => openMenu('Tabak & Vapes', 'Nur im Spiel. Mit Z anzünden.', tobaccoItems()), 50)], ['Lieferjob annehmen', 0, startJob]]) });
   }
   // --- BANK
   {
@@ -765,8 +766,8 @@ function buildInteriors() {
     rb(r, 4, 1.1, 1, mat('#e63946'), -3.5, .55, -2.6);
     npcAt(r, -3.5, -3.8, 0, 'idle', '#ffadad');
     rb(r, 1, 1.6, .8, mat('#333'), 5.6, .8, -4.2); box(.6, .3, .05, mat('#000', { emissive: '#ffb347', emissiveIntensity: .8 }), 5.6, 1.3, -3.78, r.g);
-    interacts.push({ loc: 'tanke', pos: at(r, -3.5, -1.1), r: 2.2, label: 'Kasse', fn: () => openMenu('TANKE Shop', 'Kaffee, Snacks, Kleinkram.', [['Kaffee', 2.5, () => eat(15, 'Kaffee getrunken')], ['Sandwich', 4, () => eat(25, 'Sandwich gegessen')], ['Kanister (10 L)', 21, () => { const c = cars[playerCarIdx]; c.fuel = Math.min(60, c.fuel + 10); toast('Kanister ins Auto gekippt: +10 L'); }], ['Duftbaum', 2, () => toast('Duftbaum „Neon Vanille“ gekauft')]]) });
-    interacts.push({ loc: 'tanke', pos: at(r, 5.6, -2.8), r: 1.8, label: 'Kaffeeautomat', fn: () => openMenu('Kaffeeautomat', '', [['Espresso', 1.5, () => eat(10, 'Espresso!')], ['Cappuccino', 2.5, () => eat(15, 'Cappuccino getrunken')]]) });
+    interacts.push({ loc: 'tanke', pos: at(r, -3.5, -1.1), r: 2.2, label: 'Kasse', fn: () => openMenu('TANKE Shop', 'Kaffee, Snacks, Kleinkram.', [...drinkItems(['coffee']), ...foodMenuItems(['sandwich']), ['Tabak & Vapes …', 0, () => setTimeout(() => openMenu('Tabak & Vapes', 'Nur im Spiel. Mit Z anzünden.', tobaccoItems()), 50)], ['Kanister (10 L)', 21, () => { const c = cars[playerCarIdx]; c.fuel = Math.min(60, c.fuel + 10); toast('Kanister ins Auto gekippt: +10 L'); }], ['Duftbaum', 2, () => toast('Duftbaum „Neon Vanille“ gekauft')]]) });
+    interacts.push({ loc: 'tanke', pos: at(r, 5.6, -2.8), r: 1.8, label: 'Kaffeeautomat', fn: () => drinkMenu('Kaffeeautomat', '', ['espresso', 'cappu'], false) });
   }
 }
 function buildJail() {
@@ -788,9 +789,9 @@ function shelves(r, x, z, rot, len) {
 // ---------------------------------------------------------------- sea, bridge, island villa, winter
 const SHORE = 262, WATER_Y = -2.4, BR_END = 652, ISL = { x0: 652, x1: 952, z0: -150, z1: 150 }, VILLA = new V3(748, 0, 0);
 const onBridge = (x, z) => x >= SHORE - 1 && x <= BR_END + 1 && Math.abs(z) < 9.2;
-const onIsland = (x, z) => (x >= ISL.x0 && x <= ISL.x1 && z >= ISL.z0 && z <= ISL.z1) || inOwn(x, z);
+const onIsland = (x, z) => (x >= ISL.x0 && x <= ISL.x1 && z >= ISL.z0 && z <= ISL.z1) || inOwn(x, z) || (x >= SPA.x0 && x <= SPA.x1 && z >= SPA.z0 && z <= SPA.z1);
 const isWinter = () => curEvent === 'winter';
-function waterAt(x, z) { return x > SHORE && !onBridge(x, z) && !onIsland(x, z); }
+function waterAt(x, z) { return x > SHORE && !onBridge(x, z) && !onIsland(x, z) && !onWalkway(x, z); }
 const wetMats = []; // ground that gets wet and shiny in the rain
 const groundMats = []; // ground materials that get snow in the winter event
 const regGround = (m, w) => { const t = w.clone(); if (m.map) t.repeat.copy(m.map.repeat); t.needsUpdate = true; groundMats.push({ m, map: m.map, bump: m.bumpMap || null, nor: m.normalMap || null, rough: m.roughnessMap || null, w: t }); };
@@ -981,7 +982,7 @@ function buildSea() {
   rb(r, 6, 1.1, 1, mat('#3b2a1a', { roughness: .4 }), 6, .55, 2); for (let k = 0; k < 5; k++) box(.15, .45, .15, mat(pick(['#2d6a4f', '#9d0208', '#ffba08'])), 3.6 + k * 1.1, 1.33, 2, r.g);
   const rug = new THREE.Mesh(new THREE.PlaneGeometry(9, 6), mat('#7a1f2b', { roughness: 1 })); rug.rotation.x = -Math.PI / 2; rug.position.set(-5, .01, -2); r.g.add(rug);
   npcAt(r, 6, 3.4, Math.PI, 'idle', '#1d1d1f');
-  interacts.push({ loc: 'villa', pos: at(r, 6, 3.2), r: 2.4, label: 'Champagner-Bar', fn: () => openMenu('Champagner-Bar', 'Geht aufs Haus, Chef.', [['Champagner', 0, () => { stats.fun = Math.min(100, stats.fun + 15); toast('Prost! Spaß +15', '#f1c84b'); }], ['Espresso', 0, () => eat(20, 'Espresso vom Butler')]]) });
+  interacts.push({ loc: 'villa', pos: at(r, 6, 3.2), r: 2.4, label: 'Champagner-Bar', fn: () => drinkMenu('Champagner-Bar', 'Geht aufs Haus, Chef.', ['champ', 'sekt', 'whisky', 'espresso']) });
   interacts.push({ loc: 'villa', pos: at(r, 8, -4.4), r: 2.2, label: 'Goldene Statue', fn: () => toast('Eine Statue von dir. Aus purem Gold.', '#f1c84b') });
   interacts.push({ loc: 'villa', pos: at(r, -6, -3), r: 3, label: 'Fernseher an/aus (24/7 KI-DJ Livestream)', fn: () => { tv.on = !tv.on; tv.t0 = performance.now() / 1000; if (tv.on) { stats.fun = Math.min(100, stats.fun + 8); toast('NEON TV LIVE: KI-DJs und KI-Sängerinnen, rund um die Uhr. Spaß +8', '#ff3d8b'); } else toast('Fernseher aus'); } });
   // falling snow (winter event), ripple ring for swimming
@@ -1001,7 +1002,7 @@ function updateSea(dt) {
   waterN.offset.set(t * .006, t * .004); sky.position.set(camera.position.x, 0, camera.position.z);
   if (snow.visible) { const p = snow.geometry.attributes.position, a = p.array, c = camera.position; for (let i = 0; i < a.length; i += 3) { a[i + 1] -= dt * (2.2 + (i % 7) * .15); a[i] += Math.sin(t + i) * dt * .3; if (a[i + 1] < 0) a[i + 1] += 50; } p.needsUpdate = true; snow.position.set(Math.round(c.x / 4) * 4, c.y - 20, Math.round(c.z / 4) * 4); }
   const me = player; ripple.visible = !!me.swim && me.loc === 'out';
-  if (ripple.visible) { ripple.position.set(me.pos.x, WATER_Y + .03, me.pos.z); const s = 1 + (t * 1.5 % 1) * .8; ripple.scale.set(s, s, s); ripple.material.opacity = .55 - (t * 1.5 % 1) * .4; }
+  if (ripple.visible) { ripple.position.set(me.pos.x, (me.swimY ?? WATER_Y) + .03, me.pos.z); const s = 1 + (t * 1.5 % 1) * .8; ripple.scale.set(s, s, s); ripple.material.opacity = .55 - (t * 1.5 % 1) * .4; }
 }
 
 
@@ -1259,7 +1260,7 @@ function buildVipLounge() {
   for (let k = 0; k < 14; k++) cyl(.07, .07, .42, new THREE.MeshPhysicalMaterial({ color: pick(['#ffd23f', '#19e3c6', '#ff3d8b', '#7dffb0', '#b66bff']), transmission: .5, roughness: .1, emissive: pick(['#ffd23f', '#19e3c6', '#ff3d8b']), emissiveIntensity: .6 }), W / 2 - .45, 2.1 + (k % 2) * .7, -.4 + (k >> 1) * 1.2, r.g, 10);
   for (let k = 0; k < 4; k++) { const z = .5 + k * 2.2; cyl(.04, .04, .9, gold, 11.6, .45, z, r.g, 8); cyl(.3, .3, .1, mat('#5b1f86'), 11.6, .95, z, r.g, 18); }
   npcAt(r, 14.2, 4, -Math.PI / 2, 'idle', '#111');
-  interacts.push({ loc: 'vip', pos: at(r, 11, 4), r: 2.6, label: 'VIP-Bar', fn: () => openMenu('VIP-Bar', 'Für VIPs alles aufs Haus.', [['Goldener Mocktail', 0, () => { stats.fun = Math.min(100, stats.fun + 15); toast('Edel! Spaß +15', '#ffd23f'); }], ['Neon-Smoothie', 0, () => eat(25, 'Neon-Smoothie')], ['Espresso', 0, () => eat(15, 'Espresso')], ['Häppchen-Platte', 0, () => eat(35, 'Häppchen-Platte')]]) });
+  interacts.push({ loc: 'vip', pos: at(r, 11, 4), r: 2.6, label: 'VIP-Bar', fn: () => drinkMenu('VIP-Bar', 'Für VIPs alles aufs Haus.', ['champ', 'sekt', 'mojito', 'sunrise', 'whisky', 'mocktail', 'smoothie', 'espresso'], true, foodMenuItems(['snack'], true)) });
   // arcade row in front of the window + pinball + pool table
   ARCADE.slice(0, 4).forEach((a, k) => cabinet(r, a, -9.5 + k * 2.4, -D / 2 + 1.4, 0));
   { // pinball machine
@@ -1328,16 +1329,22 @@ function seaViewTex() { // panorama behind the window: sea, sunset, palms
 // a seat the player can sit on (E). pose: sit | stool | lounge
 function addSeat(loc, wx, wz, yaw, pose, label, dy = 0) { const s = { loc, pos: new V3(wx, 0, wz), yaw, pose, dy }; seats.push(s); interacts.push({ loc, seat: true, pos: s.pos, r: 1.15, label: label || 'Hinsetzen', fn: () => sitDown(s) }); return s; }
 function sitDown(s) {
-  if (player.mode !== 'foot' || player.seat) return; if (seats.some(o => o !== s && o.taken && o.taken === 'me')) return;
+  if (player.mode !== 'foot' || player.seat) return; if (s.needPass && !spa.pass) return toast('Erst ein Ticket an der Kasse kaufen (50 €).', '#ffb347'); if (seats.some(o => o !== s && o.taken && o.taken === 'me')) return;
   player.seat = s; s.taken = 'me'; player.pos.copy(s.pos); player.yaw = s.yaw; camYaw = s.yaw; toast('Du sitzt. W/A/S/D oder Leertaste = aufstehen', '#9fd8ff');
 }
-function standUp() { const s = player.seat; if (!s) return; s.taken = null; player.seat = null; player.pos.x += Math.sin(s.yaw) * .9; player.pos.z += Math.cos(s.yaw) * .9; }
+function standUp() { const s = player.seat; if (!s) return; s.taken = null; player.seat = null; if (s.exit) { player.pos.copy(s.exit); player.y = 0; return; } player.pos.x += Math.sin(s.yaw) * .9; player.pos.z += Math.cos(s.yaw) * .9; }
 // consuming: drinks + food in the hand, sips/bites, effects at the end
-const DRINKS = {
-  champ: ['Champagner „Iron Gold“', 'champ', 14, 0, .30], sekt: ['Sekt „Neon Perle“', 'sekt', 10, 0, .22], whisky: ['Whisky „Old Harbor 18“', 'whisky', 10, 0, .38],
-  mojito: ['Cocktail „Neon Mojito“', 'cocktail', 12, 0, .2], sunrise: ['Cocktail „Iron Sunrise“', 'cocktail', 12, 0, .2], beer: ['Bier „Hafenblond“', 'beer', 8, 0, .15],
-  cola: ['Cola', 'cola', 4, 10, 0], water: ['Wasser', 'beer', 2, 8, 0], virgin: ['Virgin Colada', 'cocktail', 8, 8, 0],
+const DRINKS = { // name, item in hand, fun, energy, alcohol, price
+  champ: ['Champagner „Iron Gold“', 'champ', 14, 0, .30, 14], sekt: ['Sekt „Neon Perle“', 'sekt', 10, 0, .22, 6], whisky: ['Whisky „Old Harbor 18“', 'whisky', 10, 0, .38, 9],
+  mojito: ['Cocktail „Neon Mojito“', 'cocktail', 12, 0, .2, 8], sunrise: ['Cocktail „Iron Sunrise“', 'cocktail', 12, 0, .2, 8], beer: ['Bier „Hafenblond“', 'beer', 8, 0, .15, 4],
+  cola: ['Cola', 'cola', 4, 10, 0, 2], water: ['Wasser', 'beer', 2, 8, 0, 1.5], virgin: ['Virgin Colada', 'cocktail', 8, 8, 0, 5], mate: ['Energy-Mate', 'cola', 4, 20, 0, 4],
+  coffee: ['Kaffee', 'cup', 3, 15, 0, 2.5], espresso: ['Espresso', 'cup', 3, 12, 0, 1.5], cappu: ['Cappuccino', 'cup', 4, 15, 0, 2.5], shake: ['Proteinshake', 'cup', 3, 30, 0, 4],
+  smoothie: ['Neon-Smoothie', 'cocktail', 8, 25, 0, 5], mocktail: ['Goldener Mocktail', 'cocktail', 15, 0, 0, 6],
 };
+const FOODS = { // name, item, fun, energy, price
+  doener: ['Döner', 'doener', 6, 40, 6], chips: ['Chips', 'chips', 3, 14, 3], sandwich: ['Sandwich', 'burger', 3, 25, 4], snack: ['Häppchen-Platte', 'fork', 6, 35, 8],
+};
+function foodMenuItems(list, free) { return list.map(k => { const f = FOODS[k]; return [f[0], free ? 0 : f[4], () => consume(k, f[0], f[1], f[2], f[3], 0, 'eat')]; }); }
 let drunk = 0;
 function consume(kind, name, item, fun, energy, alc, act = 'drink') {
   if (player.mode !== 'foot') return;
@@ -1347,7 +1354,31 @@ function consume(kind, name, item, fun, energy, alc, act = 'drink') {
     toast(`${name} · Spaß +${fun}${energy ? ' · Energie +' + energy : ''}`, '#f1c84b'); updateHUD(); } };
   toast(act === 'eat' ? `${name} wird serviert. Guten Appetit!` : `${name} – Prost! 🥂`, '#f1c84b');
 }
-function drinkMenu(title, sub, list, price = 0) { openMenu(title, sub, list.map(k => { const d = DRINKS[k]; return [d[0], price ? Math.round(price * (d[4] ? 1.5 : 1)) : 0, () => consume(k, d[0], d[1], d[2], d[3], d[4])]; })); }
+function drinkItems(list, free) { return list.map(k => { const d = DRINKS[k]; return [d[0] + (d[4] ? ' 🍸' : ''), free ? 0 : d[5], () => consume(k, d[0], d[1], d[2], d[3], d[4])]; }); }
+function drinkMenu(title, sub, list, free = true, extra = []) { openMenu(title, sub, drinkItems(list, free).concat(extra)); }
+// smoking & vaping (in-game only): original brands, a pack lasts several smokes, Z to light up
+const TOBACCO = { neonblue: ['Zigaretten „Neon Blue“', 'cig', 8, 20], harbor: ['Zigaretten „Harbor Red“', 'cig', 8, 20], ironslim: ['Zigaretten „Iron Gold Slims“', 'cig', 10, 20],
+  mango: ['Vape „Cloud Mango“', 'vape', 12, 30], mint: ['Vape „Ice Mint“', 'vape', 12, 30], berry: ['Vape „Neon Berry“', 'vape', 12, 30] };
+let smokes = null; // { brand, kind, n }
+function buyTobacco(k) { const t = TOBACCO[k]; smokes = { brand: t[0], kind: t[1], n: t[3] }; toast(`${t[0]} gekauft. Mit Z anzünden. ⚠️ Nur im Spiel – echtes Rauchen schadet deiner Gesundheit.`, '#ffb347'); }
+function tobaccoItems() { return Object.entries(TOBACCO).map(([k, t]) => [t[0], t[2], () => buyTobacco(k)]); }
+function lightUp() {
+  if (!smokes || smokes.n <= 0) return toast('Du hast nichts zum Rauchen. Gibt es am Kiosk und an der Tanke.', '#ffb347');
+  if (player.mode !== 'foot' || player.consume) return; if (player.loc !== 'out' && !['disco', 'own', 'villa', 'vip'].includes(player.loc)) return toast('🚭 Hier drin ist Rauchen verboten. Geh kurz raus.', '#ffb347');
+  smokes.n--; player.consume = { act: 'smoke', item: smokes.kind, t: 0, dur: 6 * 3 + .4, done: () => { stats.fun = Math.min(100, stats.fun + 5); toast(`${smokes.kind === 'vape' ? 'Vape' : 'Kippe'} fertig · Spaß +5 · noch ${smokes.n} übrig`, '#c9c2b6'); updateHUD(); } };
+}
+// smoke puffs (sprites) — exhaled after each drag; works for every character with act 'smoke'
+const puffs = []; let puffTex = null;
+function spawnPuff(pos, vape) {
+  if (!puffTex) puffTex = canvasTex(64, 64, (g, w) => { const gr = g.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, w); });
+  for (let k = 0; k < (vape ? 7 : 4); k++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, transparent: true, depthWrite: false, color: vape ? '#f4f8ff' : '#d8d8d8', opacity: .7 })); sp.position.copy(pos).add(new V3((Math.random() - .5) * .1, Math.random() * .05, (Math.random() - .5) * .1)); sp.scale.setScalar(.15); scene.add(sp); puffs.push({ sp, t: 0, life: (vape ? 2.6 : 1.8) + Math.random(), v: new V3((Math.random() - .5) * .25, .35 + Math.random() * .2, (Math.random() - .5) * .25), g: vape ? 1.4 : 1 }); }
+}
+function updatePuffs(dt) {
+  for (let i = puffs.length - 1; i >= 0; i--) { const p = puffs[i]; p.t += dt; p.sp.position.addScaledVector(p.v, dt); p.v.multiplyScalar(1 - dt * .6); const u = p.t / p.life; p.sp.scale.setScalar((.15 + u * .9) * p.g); p.sp.material.opacity = .7 * (1 - u); if (u >= 1) { scene.remove(p.sp); p.sp.material.dispose(); puffs.splice(i, 1); } }
+}
+function puffCheck(ch) { // exhale when a drag ends
+  const s2 = ch.sip || 0; if (ch.act === 'smoke' && ch._sipPrev > .3 && s2 <= .3 && ch.root.visible) spawnPuff(ch.root.position.clone().add(new V3(0, (ch.root.position.y < -1 ? 0 : 0) + 1.58 + (ch.liftY || 0), 0)), ch.itemKind === 'vape'); ch._sipPrev = s2;
+}
 function updateConsume(dt) {
   const me = player, c = me.consume, ch = me.ch;
   if (c) { c.t += dt; if (c.t >= c.dur) { me.consume = null; c.done(); } }
@@ -1615,6 +1646,283 @@ function updateOwner(dt) {
     const p = player.mode === 'car' ? cars[playerCarIdx].pos : player.pos; const dx = p.x - OWNC.x, dz = p.z - OWNC.z, ex = OWN.x1 - OWNC.x + 15, ez = OWN.z1 - OWNC.z + 15;
     if (Math.abs(dx) / ex > Math.abs(dz) / ez) p.x = OWNC.x + Math.sign(dx) * ex; else p.z = OWNC.z + Math.sign(dz) * ez;
     if (t - (ownFx.warn || 0) > 4) { ownFx.warn = t; toast('🔒 Privatinsel des Owners. Zutritt nur mit Einladung.', '#ff3d8b'); } }
+}
+
+// ---------------------------------------------------------------- SPA ISLAND "Neon Lagune": open for everyone, 50 € entry, 10:00–03:00 (game time)
+// big pool with 3 slides, whirlpools, kiddie pool, Finnish sauna, bio sauna, steam bath, beach + beach bar. footbridge from the fun park island.
+const WALKWAYS = [{ x0: 940, x1: 948, z0: 146, z1: 394 }, { x0: 940, x1: 1102, z0: 386, z1: 394 }];
+const onWalkway = (x, z) => WALKWAYS.some(w => x >= w.x0 && x <= w.x1 && z >= w.z0 && z <= w.z1);
+const POOLS = []; // { x0, x1, z0, z1, surf, deep, round:{x,z,r} }
+function poolAt(x, z) { for (const p of POOLS) { if (p.round) { const dx = x - p.round.x, dz = z - p.round.z; if (dx * dx + dz * dz < p.round.r * p.round.r) return p; } else if (x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) return p; } return null; }
+const spa = { pass: false, warn: 0, steam: [], gate: new V3(1093, 0, 390) };
+const gameHour = () => gameTod() * 24;
+const spaOpen = () => { const h = gameHour(); return h >= 10 || h < 3; };
+const spaFree = () => net.admin || isVip();
+function spaPay() {
+  if (!spaOpen()) return toast('🌙 Die Neon Lagune hat zu. Öffnungszeiten: 10:00 – 03:00 Uhr.', '#ffb347');
+  if (spa.pass) return toast('Du hast schon ein Ticket. Viel Spaß!', '#19e3c6');
+  if (!spaFree() && !pay(50)) return;
+  spa.pass = true; toast(spaFree() ? '🎟️ Freier Eintritt (VIP/Chef). Willkommen in der Neon Lagune!' : '🎟️ Ticket für 50 € gekauft. Willkommen in der Neon Lagune!', '#19e3c6'); updateHUD();
+}
+function tileTex(a = '#e9f4f7', b = '#cfe6ee', rep = [4, 4], mosaic = false) {
+  return canvasTex(256, 256, (g, w, h) => { const n = mosaic ? 16 : 8, s = w / n; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { g.fillStyle = mosaic ? (Math.random() < .3 ? b : a) : a; g.fillRect(x * s, y * s, s, s); } g.strokeStyle = 'rgba(120,140,150,.45)'; g.lineWidth = mosaic ? 1.2 : 2; for (let k = 0; k <= n; k++) { g.beginPath(); g.moveTo(k * s, 0); g.lineTo(k * s, h); g.moveTo(0, k * s); g.lineTo(w, k * s); g.stroke(); } }, rep);
+}
+let poolWaterM = null;
+function poolWater() { return poolWaterM ||= new THREE.MeshPhysicalMaterial({ color: '#0f8fb5', roughness: .05, normalMap: waterN, normalScale: new THREE.Vector2(.3, .3), clearcoat: .6, emissive: '#06506a', emissiveIntensity: .3, transparent: true, opacity: .9, envMapIntensity: .7 }); }
+function holePlane(x0, x1, z0, z1, holes, m, y, parent) { // ground plane (x0..x1, z0..z1) with rectangular holes, uv 0..1
+  const sh = new THREE.Shape(); sh.moveTo(x0, -z0); sh.lineTo(x1, -z0); sh.lineTo(x1, -z1); sh.lineTo(x0, -z1); sh.lineTo(x0, -z0);
+  for (const h of holes) { if (h.x1 < x0 || h.x0 > x1 || h.z1 < z0 || h.z0 > z1) continue; const p = new THREE.Path(); p.moveTo(h.x0, -h.z0); p.lineTo(h.x0, -h.z1); p.lineTo(h.x1, -h.z1); p.lineTo(h.x1, -h.z0); p.lineTo(h.x0, -h.z0); sh.holes.push(p); }
+  const geo = new THREE.ShapeGeometry(sh); const pos = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) - x0) / (x1 - x0), (-pos.getY(i) - z0) / (z1 - z0));
+  const me = new THREE.Mesh(geo, m); me.rotation.x = -Math.PI / 2; me.position.y = y; me.receiveShadow = true; parent.add(me); return me;
+}
+const SPA_POOL = { x0: 1170, x1: 1240, z0: 320, z1: 372 };
+function buildSpaIsland() {
+  const g = new THREE.Group(); g.name = 'spaisl'; scene.add(g);
+  const iw = SPA.x1 - SPA.x0, idp = SPA.z1 - SPA.z0, cx = SPAC.x, cz = SPAC.z;
+  const sandM = mat('#ead7a8', { roughness: 1 });
+  box(iw, 8, idp, sandM, cx, -5.82, cz, g); holePlane(SPA.x0, SPA.x1, SPA.z0, SPA.z1, [SPA_POOL], sandM, -.01, g); // sand top with the pool cut out
+  const shelf = new THREE.Mesh(new THREE.PlaneGeometry(iw + 50, idp + 50), new THREE.MeshStandardMaterial({ color: '#5fd0c9', roughness: .9, transparent: true, opacity: .5, depthWrite: false })); shelf.rotation.x = -Math.PI / 2; shelf.position.set(cx, WATER_Y + .02, cz); shelf.renderOrder = 1; g.add(shelf);
+  // lawn + stone deck in the middle (beach stays on the east side)
+  const lawnM = Q.photo ? groundPhoto('leafy_grass', 40, (idp - 30) / 5) : new THREE.MeshStandardMaterial({ map: parkTex.clone(), roughness: 1 }); if (!Q.photo) { lawnM.map.repeat.set(10, 9); lawnM.map.needsUpdate = true; }
+  holePlane(SPA.x0 + 10, SPA.x0 + 210, SPA.z0 + 15, SPA.z1 - 15, [SPA_POOL], lawnM, .012, g); regGround(lawnM, snowTex);
+  const deckM = new THREE.MeshStandardMaterial({ map: tileTex('#b9ad98', '#a89c86', [30, 22]), roughness: .8 });
+  holePlane(1150, 1280, 320, 430, [SPA_POOL], deckM, .02, g);
+  // footbridge from the fun park island
+  const fbM = new THREE.MeshStandardMaterial({ map: woodTex('#8a6440', [1, 30]), roughness: .8 });
+  for (const w of WALKWAYS) { const W = w.x1 - w.x0, D = w.z1 - w.z0, x = (w.x0 + w.x1) / 2, z = (w.z0 + w.z1) / 2; box(W, .5, D, fbM, x, -.2, z, g); for (const s of [-1, 1]) { if (W < D) { box(.1, 1, D, mat('#cfd6dc', { metalness: .8 }), x + s * (W / 2 - .1), .6, z, g); addBox('out', x + s * (W / 2) - .15, x + s * (W / 2) + .15, w.z0, w.z1); } else { box(W, 1, .1, mat('#cfd6dc', { metalness: .8 }), x, .6, z + s * (D / 2 - .1), g); addBox('out', w.x0 + (w.x0 < 945 ? 8 : 0), w.x1, z + s * (D / 2) - .15, z + s * (D / 2) + .15); } }
+    for (let k = w.z0; k < w.z1; k += 12) if (W < D) for (const s of [-1, 1]) cyl(.2, .2, 6, mat('#4a3a2a'), x + s * 3.6, -3.4, k, g, 8); }
+  // ---- entrance gate with ticket booth + hours sign
+  { const gx = SPA.x0 + 4, gz = cz; const white = mat('#f4f1ea', { roughness: .7 }), teal = mat('#19c3c6', { roughness: .4 });
+    box(8, 5, 3, white, gx, 2.5, gz - 8.5, g); box(8, 5, 3, white, gx, 2.5, gz + 8.5, g); box(8, .6, 20, teal, gx, 5.3, gz, g); addBoxC('out', gx, gz - 8.5, 4, 1.5); addBoxC('out', gx, gz + 8.5, 4, 1.5);
+    const sm = new THREE.MeshStandardMaterial({ map: signTex('NEON LAGUNE', 'Spa · Pools · Saunen · Strand · 50 €', '#073b4c', '#19e3c6', true), emissive: '#fff', emissiveIntensity: .6 }); sm.emissiveMap = sm.map;
+    const sg = new THREE.Mesh(new THREE.PlaneGeometry(14, 3), sm); sg.position.set(gx - 4.1, 7.2, gz); sg.rotation.y = -Math.PI / 2; g.add(sg); box(.3, 3.2, 14.4, white, gx - 3.9, 7.2, gz, g);
+    const hm = new THREE.MeshStandardMaterial({ map: signTex('10:00 – 03:00', 'Täglich geöffnet', '#14110a', '#ffd23f', true), emissive: '#fff', emissiveIntensity: .5 }); hm.emissiveMap = hm.map;
+    const hs = new THREE.Mesh(new THREE.PlaneGeometry(4, 1.1), hm); hs.position.set(gx - 4.05, 2.6, gz - 6); hs.rotation.y = -Math.PI / 2; g.add(hs);
+    for (const s of [-2.2, 0, 2.2]) { box(1, 1, .2, mat('#9aa4ad', { metalness: .8, roughness: .3 }), gx - 1, .5, gz + s, g); }
+    interacts.push({ loc: 'out', pos: new V3(SPA.x0 - 4, 0, gz), r: 3.2, label: 'Neon Lagune: Ticket kaufen (50 €)', fn: spaPay }); }
+  // ---- big pool with rim, ladders, underwater lights
+  const rimM = new THREE.MeshStandardMaterial({ map: tileTex('#d9dde0', '#c4cbd0', [12, 1]), roughness: .5 });
+  const addPool = (x0, x1, z0, z1, surf, deep, col) => { const W = x1 - x0, D = z1 - z0, x = (x0 + x1) / 2, z = (z0 + z1) / 2;
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(W, D), col ? poolWater().clone() : poolWater()); if (col) w.material.color.set(col); w.rotation.x = -Math.PI / 2; w.position.set(x, surf, z); g.add(w);
+    for (const [bx, bz, bw, bd] of [[x, z0 - .4, W + 1.6, .8], [x, z1 + .4, W + 1.6, .8], [x0 - .4, z, .8, D], [x1 + .4, z, .8, D]]) box(bw, surf + .25, bd, rimM, bx, (surf + .25) / 2, bz, g);
+    const p = { x0, x1, z0, z1, surf, deep }; POOLS.push(p); return p; };
+  addPool(SPA_POOL.x0, SPA_POOL.x1, SPA_POOL.z0, SPA_POOL.z1, .35, true);
+  { const P = SPA_POOL, W = P.x1 - P.x0, D = P.z1 - P.z0, x = (P.x0 + P.x1) / 2, z = (P.z0 + P.z1) / 2, tm = new THREE.MeshStandardMaterial({ map: tileTex('#7fd3e6', '#5bbcd6', [W / 2, D / 2]), roughness: .4 }); const fl = new THREE.Mesh(new THREE.PlaneGeometry(W, D), tm); fl.rotation.x = -Math.PI / 2; fl.position.set(x, -1.7, z); g.add(fl);
+    const wm2 = new THREE.MeshStandardMaterial({ map: tileTex('#9adbea', '#7fd3e6', [W / 2, 1]), roughness: .4, side: THREE.DoubleSide }); for (const [wx, wz, ww, ry] of [[x, P.z0, W, 0], [x, P.z1, W, 0], [P.x0, z, D, Math.PI / 2], [P.x1, z, D, Math.PI / 2]]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(ww, 2.1), wm2); w.position.set(wx, -.65, wz); w.rotation.y = ry; g.add(w); } }
+  for (let k = 0; k < 6; k++) { const l = new THREE.Mesh(new THREE.CircleGeometry(.35, 16), new THREE.MeshBasicMaterial({ color: '#bff6ff' })); l.position.set(1176 + k * 11.5, -1, 320.05); g.add(l); const l2 = l.clone(); l2.position.z = 371.95; l2.rotation.y = Math.PI; g.add(l2); }
+  for (const x of [1180, 1230]) { for (const s of [-.4, .4]) cyl(.04, .04, 1.4, mat('#dfe6ee', { metalness: 1, roughness: .2 }), x + s, .7, 372.3, g, 8); }
+  // ---- slide tower with 3 slides into the big pool
+  { const tx = 1205, tz = 300, H = 17; const towerM = mat('#f2f2f2', { roughness: .6 });
+    box(5, H, 5, towerM, tx, H / 2, tz, g); box(7, .4, 7, mat('#19c3c6'), tx, H + .2, tz, g); addBoxC('out', tx, tz, 2.7, 2.7);
+    for (let k = 0; k < 4; k++) { const st = box(1.4, .2, 3, mat('#9aa4ad', { metalness: .6 }), tx + 3.2, 1 + k * 4, tz - 1 + (k % 2) * 2, g); void st; }
+    const sms = new THREE.MeshStandardMaterial({ map: signTex('RUTSCHEN', 'Turbo · Spirale · Reifen', '#073b4c', '#ffb347', true), emissive: '#fff', emissiveIntensity: .5 }); sms.emissiveMap = sms.map; const ss = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.2), sms); ss.position.set(tx, 6, tz - 2.6); ss.rotation.y = Math.PI; g.add(ss);
+    const slides = [
+      { id: 'spaSpiral', col: '#ff3d8b', name: 'Spirale', pts: (() => { const p = []; for (let k = 0; k <= 50; k++) { const a = k / 50 * Math.PI * 5; p.push(new V3(tx - 7 + Math.cos(a) * 5.5, H - k / 50 * 13, tz + 2 + Math.sin(a) * 5.5)); } p.push(new V3(tx - 6, 2.2, tz + 18), new V3(tx - 6, .9, tz + 30)); return p; })() },
+      { id: 'spaTurbo', col: '#ffd23f', name: 'Turbo', pts: [new V3(tx + 1, H, tz + 2.5), new V3(tx + 2, H - 3, tz + 9), new V3(tx + 2, 6, tz + 22), new V3(tx + 2, 2, tz + 30), new V3(tx + 2, .9, tz + 40)] },
+      { id: 'spaTube', col: '#19e3c6', name: 'Reifen', pts: (() => { const p = []; for (let k = 0; k <= 40; k++) { const u = k / 40; p.push(new V3(tx + 8 + Math.sin(u * Math.PI * 3) * 6, H - u * 14, tz + 3 + u * 26)); } p.push(new V3(tx + 10, .9, tz + 36)); return p; })() },
+    ];
+    for (const s of slides) {
+      const rd = makeRide(s.id, s.pts, { closed: false, v0: 6, seat: .1, fun: 18, hello: `Rutsche „${s.name}“ – los geht's!`, bye: 'Platsch! Im Pool gelandet.', exit: new V3(1205, 0, 375),
+        speed: (u, p, v, dt) => clamp(v + 7 * dt, 6, s.id === 'spaTurbo' ? 22 : 16), events: [{ u: .985, fn: () => { sfx('splash'); splash(s.pts[s.pts.length - 1].clone().setY(.6)); } }] });
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(rd.curve, 220, 1.05, 14, false), new THREE.MeshPhysicalMaterial({ color: s.col, roughness: .2, clearcoat: 1, side: THREE.DoubleSide, transparent: true, opacity: .88 })); tube.geometry.translate(0, .9, 0); g.add(tube);
+      supports(rd.curve, 5, mat('#cfd6dc', { metalness: .8 }), g, 2); rd.cart = new THREE.Group(); rd.cart.visible = false; scene.add(rd.cart);
+    }
+    interacts.push({ loc: 'out', pos: new V3(tx + 3.5, 0, tz - 3.5), r: 3.4, label: 'Rutschen: Turm hoch', fn: () => { if (!spa.pass) return toast('Erst ein Ticket kaufen.', '#ffb347'); openMenu('Rutschenturm', '17 m hoch. Welche Rutsche?', slides.map(s => [s.name, 0, () => startRide(s.id)])); } }); }
+  // ---- whirlpools (round, bubbling, sit inside)
+  for (const [k, wx, wz] of [[0, 1262, 322], [1, 1274, 336], [2, 1262, 350]]) {
+    const R = 2.4, surf = .7; const tub = new THREE.Mesh(new THREE.CylinderGeometry(R + .45, R + .55, surf + .15, 40, 1, true), rimM); tub.position.set(wx, (surf + .15) / 2, wz); g.add(tub);
+    const top = new THREE.Mesh(new THREE.RingGeometry(R, R + .45, 40), rimM); top.rotation.x = -Math.PI / 2; top.position.set(wx, surf + .15, wz); g.add(top);
+    const w = new THREE.Mesh(new THREE.CircleGeometry(R, 40), new THREE.MeshPhysicalMaterial({ color: '#7fe6f2', roughness: .1, normalMap: waterN, normalScale: new THREE.Vector2(1.2, 1.2), emissive: '#1fb0c9', emissiveIntensity: .5, clearcoat: 1, transparent: true, opacity: .85 })); w.rotation.x = -Math.PI / 2; w.position.set(wx, surf, wz); w.userData.dyn = true; g.add(w); spa.steam.push({ whirl: w });
+    const bub = new THREE.InstancedMesh(new THREE.SphereGeometry(.06, 6, 4), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .7 }), 40); bub.frustumCulled = false; bub.userData.dyn = true; g.add(bub); spa.steam.push({ bub, x: wx, z: wz, R, surf, d: Array.from({ length: 40 }, () => [Math.random() * 6.28, Math.random() * R * .9, Math.random()]) });
+    const wp = new V3(wx, 0, wz); addBox('out', wx - R - .55, wx + R + .55, wz - R - .55, wz - R - .1); addBox('out', wx - R - .55, wx + R + .55, wz + R + .1, wz + R + .55); addBox('out', wx - R - .55, wx - R - .1, wz - R, wz + R); addBox('out', wx + R + .1, wx + R + .55, wz - R, wz + R); void wp;
+    for (let s = 0; s < 5; s++) { const a = s / 5 * Math.PI * 2 + k; const st = addSeat('out', wx + Math.cos(a) * (R - .55), wz + Math.sin(a) * (R - .55), Math.atan2(-Math.cos(a), -Math.sin(a)), 'sit', 'In den Whirlpool setzen', .05); st.exit = new V3(wx + Math.cos(a) * (R + 1.5), 0, wz + Math.sin(a) * (R + 1.5)); st.needPass = true; }
+  }
+  // ---- kiddie pool with mushroom fountain + rubber ducks (shallow)
+  { const kp = addPool(1140, 1162, 418, 438, .25, false, '#7fe8f5'); kp.kid = true;
+    cyl(.25, .3, 2.2, mat('#f2f2f2'), 1151, 1.1, 428, g, 12); const cap = new THREE.Mesh(new THREE.SphereGeometry(1.6, 24, 12, 0, 7, 0, 1.4), mat('#ff5f7e', { roughness: .5 })); cap.position.set(1151, 1.6, 428); cap.scale.y = .5; g.add(cap); addBoxC('out', 1151, 428, .35, .35);
+    for (let k = 0; k < 5; k++) { const d = new THREE.Group(); d.position.set(1143 + k * 4, .3, 421 + (k % 2) * 12); const b2 = new THREE.Mesh(new THREE.SphereGeometry(.22, 12, 8), mat('#ffd23f', { roughness: .4 })); b2.scale.set(1.2, .8, 1); d.add(b2); const h = new THREE.Mesh(new THREE.SphereGeometry(.13, 10, 8), mat('#ffd23f', { roughness: .4 })); h.position.set(.2, .2, 0); d.add(h); const bk = new THREE.Mesh(new THREE.ConeGeometry(.05, .12, 6), mat('#ff7a1a')); bk.rotation.z = -Math.PI / 2; bk.position.set(.36, .19, 0); d.add(bk); d.userData.dyn = true; g.add(d); spa.steam.push({ duck: d, ph: k }); }
+    const ksm = new THREE.MeshStandardMaterial({ map: signTex('KINDERBECKEN', '30 cm tief', '#073b4c', '#ffd23f', false) }); const ks = new THREE.Mesh(new THREE.PlaneGeometry(3, .8), ksm); ks.position.set(1151, 1.2, 416.6); ks.rotation.y = Math.PI; g.add(ks); }
+  // ---- sauna house: Finnish sauna, bio sauna, steam bath (walk in)
+  { const hx = 1180, hz = 465, W = 54, D = 22; const woodM = new THREE.MeshStandardMaterial({ map: woodTex('#8a5a32', [8, 2]), roughness: .7 }); const roof = mat('#2b2f33', { roughness: .6 });
+    box(W, 5, D, woodM, hx, 2.5, hz, g); box(W + 2, .5, D + 2, roof, hx, 5.25, hz, g); addBoxC('out', hx, hz, W / 2, D / 2);
+    const smm = new THREE.MeshStandardMaterial({ map: signTex('SAUNAWELT', 'Finnisch · Bio · Dampfbad', '#2b1a10', '#ffd28a', true), emissive: '#fff', emissiveIntensity: .45 }); smm.emissiveMap = smm.map; const sms = new THREE.Mesh(new THREE.PlaneGeometry(10, 2.3), smm); sms.position.set(hx, 6.8, hz - D / 2 - 1); sms.rotation.y = Math.PI; g.add(sms); box(10.4, 2.6, .3, roof, hx, 6.8, hz - D / 2 - .8, g);
+    [['sauna1', 'Finnische Sauna (90 °C)', -16], ['sauna2', 'Bio-Sauna (60 °C)', 0], ['steam', 'Dampfbad', 16]].forEach(([id, name, dx]) => {
+      const door = new V3(hx + dx, 0, hz - D / 2 - 1.6); box(2.2, 3.4, .2, new THREE.MeshPhysicalMaterial({ color: '#c99a6a', roughness: .3, transmission: .2 }), hx + dx, 1.7, hz - D / 2 - .1, g);
+      const lm = new THREE.MeshStandardMaterial({ map: signTex(name, null, '#2b1a10', '#ffd28a', false) }); const lb = new THREE.Mesh(new THREE.PlaneGeometry(3.4, .6), lm); lb.position.set(hx + dx, 3.9, hz - D / 2 - .12); lb.rotation.y = Math.PI; g.add(lb);
+      shopDoors[id] = { pos: door, n: new V3(0, 0, -1) };
+      interacts.push({ loc: 'out', door: true, dr: 2.1, dir: new V3(0, 0, 1), pos: door, r: 2.4, label: `${name} betreten`, fn: () => spa.pass ? enterShop(id) : toast('Erst ein Ticket an der Kasse kaufen (50 €).', '#ffb347') });
+    }); }
+  // ---- beach: loungers, parasols, beach bar, palms
+  { const bx0 = 1320; const cols = ['#ff5f7e', '#19c3c6', '#ffd23f', '#ffffff'];
+    for (let r2 = 0; r2 < 3; r2++) for (let k = 0; k < 9; k++) { const x = bx0 + 8 + r2 * 16, z = 300 + k * 22; const lg = new THREE.Group(); lg.position.set(x, 0, z); lg.rotation.y = -Math.PI / 2; g.add(lg);
+      box(.9, .3, 2.1, mat('#f4f1ea', { roughness: .8 }), 0, .35, 0, lg); const bk = box(.9, .9, .12, mat('#f4f1ea', { roughness: .8 }), 0, .75, .9, lg); bk.rotation.x = -.6; box(.94, .1, 1.5, mat(cols[(k + r2) % 4], { roughness: .9 }), 0, .55, -.25, lg);
+      addSeat('out', x - .1, z, -Math.PI / 2 + Math.PI, 'lounge', 'Auf die Strandliege legen', .2);
+      if (k % 2 === 0) { cyl(.05, .05, 2.8, mat('#ddd', { metalness: .7 }), x + 1.5, 1.4, z + 2.2, g, 8); const um = new THREE.Mesh(new THREE.ConeGeometry(1.9, .7, 12, 1, true), new THREE.MeshStandardMaterial({ color: cols[(k / 2 + r2) % 4 | 0], roughness: .9, side: THREE.DoubleSide })); um.position.set(x + 1.5, 2.75, z + 2.2); um.castShadow = true; g.add(um); addBoxC('out', x + 1.5, z + 2.2, .15, .15); } }
+    // beach bar hut
+    const hx = 1300, hz = 470; box(10, .5, 6, new THREE.MeshStandardMaterial({ map: woodTex('#9a7148', [3, 1]), roughness: .8 }), hx, 1.1, hz, g); box(10, 1.1, 6, mat('#6b4a2f'), hx, .55, hz, g);
+    const thatch = new THREE.Mesh(new THREE.ConeGeometry(8, 2.2, 4), mat('#c9a25a', { roughness: 1 })); thatch.rotation.y = Math.PI / 4; thatch.position.set(hx, 4.6, hz); thatch.castShadow = true; g.add(thatch); for (const sx of [-4.5, 4.5]) for (const sz of [-2.6, 2.6]) cyl(.15, .15, 3.6, mat('#6b4a2f'), hx + sx, 1.8, hz + sz, g, 8);
+    addBoxC('out', hx, hz, 5, 3); const bsm = new THREE.MeshStandardMaterial({ map: signTex('LAGUNEN-BAR', 'Cocktails · Snacks', '#2b1a10', '#ffd23f', true), emissive: '#fff', emissiveIntensity: .4 }); bsm.emissiveMap = bsm.map; const bs = new THREE.Mesh(new THREE.PlaneGeometry(5, 1.2), bsm); bs.position.set(hx, 3.2, hz - 3.05); bs.rotation.y = Math.PI; g.add(bs);
+    for (let k = 0; k < 5; k++) { const x = hx - 4 + k * 2; cyl(.04, .04, .76, mat('#d4a94a', { metalness: 1 }), x, .38, hz - 3.8, g, 8); cyl(.26, .24, .1, mat('#19c3c6'), x, .8, hz - 3.8, g, 16); addSeat('out', x, hz - 3.9, 0, 'stool', 'An die Strandbar setzen', .08); }
+    interacts.push({ loc: 'out', pos: new V3(hx, 0, hz - 4.6), r: 5, label: 'Lagunen-Bar: bestellen', fn: () => drinkMenu('Lagunen-Bar', 'Frische Drinks am Strand (🍸 = mit Alkohol, nur im Spiel)', ['mojito', 'sunrise', 'virgin', 'beer', 'sekt', 'cola', 'water', 'smoothie'], false, foodMenuItems(['chips', 'sandwich'])) });
+  }
+  const rr = hashRng('spapalms');
+  for (let k = 0; k < 40; k++) { let x, z; const side = k % 3; if (side === 0) { x = SPA.x0 + 10 + rr() * (iw - 20); z = SPA.z0 + 6 + rr() * 6; } else if (side === 1) { x = SPA.x0 + 10 + rr() * (iw - 20); z = SPA.z1 - 6 - rr() * 6; } else { x = SPA.x1 - 6 - rr() * 5; z = SPA.z0 + 20 + rr() * (idp - 40); }
+    if (poolAt(x, z) || (x < SPA.x0 + 14 && Math.abs(z - cz) < 14)) continue; const p = makePalm(7 + rr() * 5); p.position.set(x, 0, z); p.rotation.y = rr() * 6; g.add(p); addBoxC('out', x, z, .4, .4); }
+  // lights: glowing bollards along the paths
+  for (let k = 0; k < 14; k++) { const x = SPA.x0 + 14 + k * 12, z = cz + (k % 2 ? 6 : -6); if (poolAt(x, z)) continue; cyl(.08, .08, .9, mat('#222'), x, .45, z, g, 8); const l = new THREE.Mesh(new THREE.SphereGeometry(.14, 10, 8), new THREE.MeshStandardMaterial({ color: '#bff6ff', emissive: '#7af0ff', emissiveIntensity: 2 })); l.position.set(x, .95, z); g.add(l); }
+  buildSaunaRooms();
+}
+function buildSaunaRooms() {
+  const wood = new THREE.MeshStandardMaterial({ map: woodTex('#a8743f', [4, 2]), roughness: .75 }), woodDark = new THREE.MeshStandardMaterial({ map: woodTex('#7a4f2a', [3, 1]), roughness: .7 });
+  const sauna = (id, idx, warm, label) => {
+    const r = room(id, idx, 14, 11, 4, woodDark, new THREE.MeshStandardMaterial({ map: woodTex('#b07a44', [6, 2]), side: THREE.BackSide, roughness: .8 }), [[0, 3.4, 0, warm, 22], [-4, 2, -3, '#ff8a3a', 12], [4, 2, -3, '#ffb86a', 10]]);
+    r.soft = .25; shopDoors[id] && (shopDoors[id] = shopDoors[id]);
+    for (let t = 0; t < 3; t++) { const h = .45 + (2 - t) * .45, z = -3.9 + t * .9 - .0; rb(r, 12, .12, .9, wood, 0, h, -4.4 + t * .95, false); box(12, h, .9, woodDark, 0, h / 2, -4.4 + t * .95, r.g); for (let k = 0; k < 5; k++) { const x = -4.8 + k * 2.4, wp = at(r, x, -4.4 + t * .95 + .1); addSeat(id, wp.x, wp.z, 0, 'sit', 'Auf die Saunabank setzen', h + .06 - .45); } void z; }
+    addBoxC(id, r.base.x, r.base.z - 3.45, 6.2, 1.5);
+    // stove with stones + bucket
+    const sx = 5, sz = 2.6; rb(r, 1.2, 1, 1.2, mat('#2b2b2e', { metalness: .6, roughness: .4 }), sx, .5, sz); const cage = new THREE.Mesh(new THREE.CylinderGeometry(.6, .6, .5, 16, 1, true), mat('#444', { metalness: .8, wireframe: true })); cage.position.set(sx, 1.25, sz); r.g.add(cage);
+    for (let k = 0; k < 14; k++) { const s = new THREE.Mesh(new THREE.DodecahedronGeometry(.12 + Math.random() * .06, 0), mat('#5b5f66', { roughness: 1, flatShading: true })); s.position.set(sx + (Math.random() - .5) * .9, 1.1 + Math.random() * .25, sz + (Math.random() - .5) * .9); r.g.add(s); }
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(.8, .25), new THREE.MeshBasicMaterial({ color: '#ff5a1a', toneMapped: false })); glow.position.set(sx, .3, sz - .61); glow.rotation.y = Math.PI; r.g.add(glow);
+    cyl(.18, .15, .3, woodDark, sx - 1.2, .15, sz, r.g, 12);
+    const th = new THREE.Mesh(new THREE.PlaneGeometry(.5, .7), new THREE.MeshStandardMaterial({ map: signTex(label, null, '#2b1a10', '#ffd28a', false) })); th.position.set(-6.95, 2.2, 1); th.rotation.y = Math.PI / 2; r.g.add(th);
+    interacts.push({ loc: id, pos: at(r, sx - 1.6, sz), r: 2, label: 'Aufguss machen', fn: () => { const p = at(r, sx, sz).setY(1.5); for (let k = 0; k < 4; k++) setTimeout(() => spawnPuff(p.clone().add(new V3((Math.random() - .5) * .5, k * .2, (Math.random() - .5) * .5)), true), k * 180); sfx('swoosh'); shake = .15; stats.fun = Math.min(100, stats.fun + 10); stats.energy = Math.min(100, stats.energy + 6); toast('♨️ Zisch! Aufguss mit Eukalyptus. Spaß +10, Energie +6', '#ffb86a'); } });
+    return r;
+  };
+  sauna('sauna1', 10, '#ffb070', 'Finnisch 90 °C');
+  sauna('sauna2', 11, '#ffd9a0', 'Bio 60 °C');
+  // steam bath: mosaic tiles, fog, tiled benches
+  const r = room('steam', 12, 14, 11, 3.6, new THREE.MeshStandardMaterial({ map: tileTex('#9fd3e0', '#3f8fb0', [6, 5], true), roughness: .3 }), new THREE.MeshStandardMaterial({ map: tileTex('#bfe3ec', '#5aa6c2', [10, 3], true), side: THREE.BackSide, roughness: .3 }), [[0, 3, 0, '#bfe8ff', 20], [-4, 2, -3, '#7ad8ff', 10], [4, 2, -3, '#7ad8ff', 10]]);
+  r.soft = .3; r.fog = new THREE.FogExp2('#d7e6ec', .09);
+  const tm = new THREE.MeshStandardMaterial({ map: tileTex('#9fd3e0', '#3f8fb0', [8, 1], true), roughness: .3 });
+  rb(r, 13, .5, 1.2, tm, 0, .25, -4.6); rb(r, 1.2, .5, 8, tm, -6.2, .25, 0); rb(r, 1.2, .5, 8, tm, 6.2, .25, 0);
+  for (let k = 0; k < 6; k++) { const wp = at(r, -5 + k * 2, -4.6); addSeat('steam', wp.x, wp.z + .1, 0, 'sit', 'Auf die Bank setzen', .05); }
+  for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) { const wp = at(r, sx * 6.2, -2 + k * 2.4); addSeat('steam', wp.x - sx * .1, wp.z, -sx * Math.PI / 2, 'sit', 'Auf die Bank setzen', .05); }
+  spa.steamRoom = r;
+}
+let _spaPuffT = 0;
+function updateSpa(dt) {
+  const t = performance.now() / 1000, me = player;
+  // ticket + opening hours: only with a ticket onto the island; closing time sends everyone home
+  const p = me.mode === 'car' ? cars[playerCarIdx].pos : me.pos;
+  if (me.loc === 'out') {
+    const inside = p.x > SPA.x0 - 2 && p.x < SPA.x1 + 14 && p.z > SPA.z0 - 14 && p.z < SPA.z1 + 14;
+    if (inside && (!spa.pass || !spaOpen()) && !onWalkway(p.x, p.z)) { if (!spaOpen()) spa.pass = false;
+      if (t - spa.warn > 4) { spa.warn = t; toast(spaOpen() ? '🎟️ Eintritt 50 € – Ticket an der Kasse am Steg.' : '🌙 Die Neon Lagune hat zu (03:00 – 10:00). Komm morgen wieder!', '#ffb347'); }
+      if (p.x > SPA.x0 + 20 || Math.abs(p.z - SPAC.z) > 30 || me.swim) { if (me.mode === 'foot') { me.pos.copy(spa.gate); me.y = 0; me.vy = 0; } else p.copy(spa.gate); } else p.x = Math.min(p.x, SPA.x0 - 2.5); }
+    if (spa.pass && Math.hypot(p.x - SPAC.x, p.z - SPAC.z) > 260) spa.pass = false; // ticket ends when you leave
+  } else if (['sauna1', 'sauna2', 'steam'].includes(me.loc) && !spaOpen()) { exitShop(); spa.pass = false; toast('🌙 Die Neon Lagune schließt jetzt. Bis morgen um 10 Uhr!', '#ffb347'); }
+  // whirlpools bubble, ducks bob, steam room fog puffs
+  const near = me.loc === 'out' && Math.abs(p.x - SPAC.x) < 260 && Math.abs(p.z - SPAC.z) < 220;
+  if (near) for (const s of spa.steam) {
+    if (s.whirl) s.whirl.material.normalMap.offset.set(t * .05, t * .07);
+    if (s.bub) { s.d.forEach((d, k) => { d[2] += dt * .9; if (d[2] > 1) { d[2] = 0; d[0] = Math.random() * 6.28; d[1] = Math.random() * s.R * .9; } _fp.set(s.x + Math.cos(d[0]) * d[1], s.surf - .25 + d[2] * .3, s.z + Math.sin(d[0]) * d[1]); _fs.setScalar(.6 + d[2]); s.bub.setMatrixAt(k, _fm.compose(_fp, _fq.identity(), _fs)); }); s.bub.instanceMatrix.needsUpdate = true; }
+    if (s.duck) { s.duck.position.y = .28 + Math.sin(t * 2 + s.ph) * .03; s.duck.rotation.y = Math.sin(t * .4 + s.ph) * 1.2; }
+  }
+  if (me.loc === 'steam' && (_spaPuffT += dt) > .35) { _spaPuffT = 0; const r = spa.steamRoom; spawnPuff(at(r, (Math.random() - .5) * 12, (Math.random() - .5) * 9).setY(.3 + Math.random()), true); }
+}
+
+// ---------------------------------------------------------------- FOOD & BARS: Neon Burger, Iron Döner, Neon Goldene Mahlzeit (with waiters), 3 bars. opening hours (game time)
+const SHOP_HOURS = { burger: [10, 24], doener: [10, 24], gold: [11, 24], bar1: [16, 4], bar2: [18, 4], bar3: [16, 4] }; // kiosk + tanke: 24/7
+const isOpenH = ([a, b]) => { const h = gameHour(); return a < b ? h >= a && h < b : h >= a || h < b; };
+const hoursTxt = ([a, b]) => `${String(a).padStart(2, '0')}:00 – ${b === 24 ? '00' : String(b).padStart(2, '0')}:00`;
+SHOPS.push(
+  { id: 'burger', name: 'NEON BURGER', sub: 'Burger · Pommes · Shakes', block: [-2, -1], side: [0, 1], cells: 3, h: 7, wall: '#2a1a12', accent: '#ffb000', sign: ['#1a0f08', '#ffb000'], neon: true, icon: '🍔' },
+  { id: 'doener', name: 'IRON DÖNER', sub: 'Döner · Dürüm · Lahmacun', block: [-1, 1], side: [0, -1], cells: 1, h: 6, wall: '#f4ead8', accent: '#c1121f', sign: ['#c1121f', '#ffffff'], icon: '🥙' },
+  { id: 'gold', name: 'NEON GOLDENE MAHLZEIT', sub: 'Restaurant · Fine Dining', block: [0, 1], side: [0, -1], cells: 3, h: 9, wall: '#1b1712', accent: '#e0b23c', sign: ['#14110a', '#f1c84b'], neon: true, icon: '🍽' },
+  { id: 'bar1', name: 'HAFENBAR', sub: 'Bier · Cocktails · Musik', block: [2, 0], side: [1, 0], cells: 1, h: 6, wall: '#23313a', accent: '#19c3c6', sign: ['#0b2d3a', '#19e3c6'], neon: true, icon: '🍺' },
+  { id: 'bar2', name: 'SKYLINE BAR', sub: 'Cocktails · Whisky', block: [-2, 0], side: [0, -1], cells: 1, h: 8, wall: '#191526', accent: '#b66bff', sign: ['#0d0a16', '#b66bff'], neon: true, icon: '🍸' },
+  { id: 'bar3', name: 'NEON LOUNGE', sub: 'Sekt · Shisha-frei · Chill', block: [2, -1], side: [0, 1], cells: 1, h: 7, wall: '#2a1846', accent: '#ff3d8b', sign: ['#140822', '#ff3d8b'], neon: true, icon: '🥂' },
+);
+Object.assign(DRINKS, { wine: ['Rotwein „Neon Rosso“', 'sekt', 10, 0, .2, 7], whitewine: ['Weißwein „Hafen Riesling“', 'sekt', 10, 0, .18, 7], ayran: ['Ayran', 'cup', 3, 10, 0, 2], nshake: ['Neon Shake', 'cup', 6, 15, 0, 4], gin: ['Gin Tonic „Iron Juniper“', 'cocktail', 12, 0, .25, 9], shot: ['Shot „Blue Lagoon“', 'whisky', 8, 0, .3, 4] });
+Object.assign(FOODS, {
+  classic: ['Neon Classic Burger', 'burger', 6, 35, 6], double: ['Double Neon Burger', 'burger', 8, 50, 9], chicken: ['Chicken Glow Burger', 'burger', 6, 35, 7], fries: ['Pommes', 'chips', 4, 18, 3],
+  duerum: ['Dürüm', 'doener', 6, 42, 7], lahmacun: ['Lahmacun', 'doener', 5, 30, 5],
+  schnitzel: ['Goldenes Schnitzel', 'fork', 10, 50, 18], pasta: ['Trüffel-Pasta', 'fork', 10, 45, 22], filet: ['Rinderfilet mit Gold-Jus', 'fork', 14, 55, 35], salmon: ['Lachs vom Grill', 'fork', 10, 45, 24], tiramisu: ['Tiramisu', 'fork', 8, 20, 9],
+});
+const waiters = [];
+function foodRooms() {
+  const gold = mat('#d4a94a', { metalness: 1, roughness: .25 });
+  const neon = c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 2.2 });
+  const tableSet = (r, x, z, cloth, chairs = 4, chairM) => { // round table with chairs, every chair is a seat
+    rb(r, 1.3, .06, 1.3, cloth, x, .76, z, true); cyl(.06, .06, .74, gold, x, .37, z, r.g, 8);
+    const cm = chairM || mat('#3b2a1a', { roughness: .5 });
+    for (let k = 0; k < chairs; k++) { const a = k / chairs * Math.PI * 2, cx2 = x + Math.cos(a) * 1.05, cz2 = z + Math.sin(a) * 1.05, yaw = Math.atan2(x - cx2, z - cz2);
+      const c = new THREE.Group(); c.position.set(cx2, 0, cz2); c.rotation.y = yaw; r.g.add(c); box(.48, .06, .48, cm, 0, .48, 0, c); box(.48, .6, .06, cm, 0, .8, -.22, c); for (const a2 of [-1, 1]) for (const b2 of [-1, 1]) cyl(.02, .02, .46, gold, a2 * .19, .23, b2 * .19, c, 6);
+      const wp = at(r, cx2, cz2); addSeat(r.id, wp.x - Math.sin(yaw) * .08, wp.z - Math.cos(yaw) * .08, yaw, 'sit', 'Hinsetzen', .03).table = at(r, x, z); }
+    const cd = new THREE.Mesh(new THREE.SphereGeometry(.03, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffcf6a' })); cd.position.set(x, .92, z); r.g.add(cd); cyl(.025, .025, .14, mat('#f4f1ea'), x, .84, z, r.g, 8);
+  };
+  // ---- NEON BURGER: counter, menu boards, booths
+  { const r = room('burger', 13, 24, 16, 5, new THREE.MeshStandardMaterial({ map: tileTex('#3a3a3e', '#2a2a2e', [8, 6]), roughness: .4 }), new THREE.MeshStandardMaterial({ color: '#b98a5a', side: THREE.BackSide, roughness: .8 }), [[0, 4.5, 0, '#ffe2b0', 55], [-7, 4, 2, '#ffc46a', 35], [7, 4, 2, '#ff7ab0', 30]]);
+    r.soft = .5; rb(r, 12, 1.1, 1.2, mat('#ffb000', { roughness: .4 }), 0, .55, -4.8); box(12.2, .08, 1.4, mat('#1b1b1b'), 0, 1.14, -4.8, r.g); box(12, .06, .06, neon('#ff3d8b'), 0, .2, -4.18, r.g);
+    const mb = canvasTex(1024, 256, (g2, w, h) => { g2.fillStyle = '#120a05'; g2.fillRect(0, 0, w, h); const items = [['NEON CLASSIC', '6 €'], ['DOUBLE NEON', '9 €'], ['CHICKEN GLOW', '7 €'], ['POMMES', '3 €'], ['NEON SHAKE', '4 €']]; items.forEach(([n, pr], k) => { const x = 20 + k * 200; g2.fillStyle = '#ffb000'; g2.beginPath(); g2.ellipse(x + 90, 90, 60, 34, 0, 0, 7); g2.fill(); g2.fillStyle = '#5a2d14'; g2.fillRect(x + 32, 92, 116, 14); g2.fillStyle = '#7fbf4d'; g2.fillRect(x + 36, 84, 108, 6); g2.fillStyle = '#fff'; g2.font = 'bold 24px "Russo One", Impact'; g2.textAlign = 'center'; g2.fillText(n, x + 90, 170); g2.fillStyle = '#ffb000'; g2.font = 'bold 30px "Russo One"'; g2.fillText(pr, x + 90, 210); }); });
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(11, 2.75), new THREE.MeshBasicMaterial({ map: mb, toneMapped: false })); board.position.set(0, 3.4, -7.9); r.g.add(board);
+    const sgm = new THREE.MeshStandardMaterial({ map: signTex('NEON BURGER', null, '#120a05', '#ffb000', true), emissive: '#fff', emissiveIntensity: .8 }); sgm.emissiveMap = sgm.map; const sg = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.3), sgm); sg.position.set(-11.9, 3.2, 0); sg.rotation.y = Math.PI / 2; r.g.add(sg);
+    npcAt(r, -2, -6, 0, 'idle', '#ffb000'); npcAt(r, 2.5, -6, 0, 'idle', '#ff3d8b');
+    for (let k = 0; k < 3; k++) { const z = -1 + k * 3.2; for (const sx of [-1, 1]) { const x = sx * 8.5; rb(r, 2.4, .06, 1.1, mat('#f2f2f2', { roughness: .3 }), x, .76, z, true); for (const s2 of [-1, 1]) { const bz = z + s2 * 1.05; rb(r, 2.4, .45, .55, mat('#c1121f', { roughness: .6 }), x, .23, bz, false); box(2.4, .8, .15, mat('#c1121f', { roughness: .6 }), x, .8, bz + s2 * .3, r.g); for (const t of [-.6, .6]) { const wp = at(r, x + t, bz); addSeat('burger', wp.x, wp.z - s2 * .05, s2 > 0 ? Math.PI : 0, 'sit', 'In die Sitzecke setzen', .0); } } } }
+    interacts.push({ loc: 'burger', pos: at(r, 0, -3.4), r: 2.6, label: 'Bestellen (Neon Burger)', fn: () => openMenu('Neon Burger', 'Frisch vom Grill.', [...foodMenuItems(['classic', 'double', 'chicken', 'fries']), ...drinkItems(['nshake', 'cola', 'water'])]) }); }
+  // ---- IRON DÖNER: rotating spit, counter, tables
+  { const r = room('doener', 14, 14, 11, 4.2, new THREE.MeshStandardMaterial({ map: tileTex('#e9e2d4', '#d8cfbd', [7, 5]), roughness: .5 }), new THREE.MeshStandardMaterial({ color: '#f4ead8', side: THREE.BackSide, roughness: .85 }), [[0, 3.8, 0, '#fff4e0', 40], [-4, 3, -3, '#ffd9a0', 15], [4, 3, 2, '#fff', 12]]);
+    r.soft = .35; rb(r, 8, 1.1, 1.1, mat('#c1121f', { roughness: .4 }), 0, .55, -3.4); box(8.2, .06, 1.3, mat('#cfd6dc', { metalness: .8, roughness: .2 }), 0, 1.13, -3.4, r.g);
+    const spit = new THREE.Group(); spit.position.set(-2.2, 0, -4.7); r.g.add(spit); cyl(.03, .03, 1.6, mat('#ccc', { metalness: 1 }), 0, 1.6, 0, spit, 8); const meat = new THREE.Mesh(new THREE.CylinderGeometry(.22, .3, .9, 16), new THREE.MeshStandardMaterial({ color: '#8a4a22', roughness: .7, emissive: '#3a1a08', emissiveIntensity: .3 })); meat.position.y = 1.55; spit.add(meat); spit.userData.dyn = true; foodFx.spit = meat;
+    const heat = new THREE.Mesh(new THREE.PlaneGeometry(.6, 1.1), new THREE.MeshBasicMaterial({ color: '#ff5a1a', toneMapped: false })); heat.position.set(-2.2, 1.55, -5.3); r.g.add(heat);
+    const mb = canvasTex(512, 256, (g2, w, h) => { g2.fillStyle = '#c1121f'; g2.fillRect(0, 0, w, h); g2.fillStyle = '#fff'; g2.font = 'bold 34px "Russo One"'; g2.textAlign = 'left'; [['DÖNER', '6 €'], ['DÜRÜM', '7 €'], ['LAHMACUN', '5 €'], ['AYRAN', '2 €']].forEach(([n, p], k) => { g2.fillText(n, 30, 60 + k * 52); g2.fillText(p, 380, 60 + k * 52); }); });
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(4, 2), new THREE.MeshBasicMaterial({ map: mb, toneMapped: false })); board.position.set(2, 2.7, -5.4); r.g.add(board);
+    npcAt(r, -1, -4.6, 0, 'idle', '#ffffff');
+    for (const [x, z] of [[-4, 1.5], [3.5, 1.5]]) tableSet(r, x, z, mat('#f4f1ea', { roughness: .6 }), 4, mat('#c1121f', { roughness: .5 }));
+    interacts.push({ loc: 'doener', pos: at(r, 0, -2), r: 2.4, label: 'Bestellen (Iron Döner)', fn: () => openMenu('Iron Döner', 'Mit alles? Gerne!', [...foodMenuItems(['doener', 'duerum', 'lahmacun', 'fries']), ...drinkItems(['ayran', 'cola', 'water'])]) }); }
+  // ---- NEON GOLDENE MAHLZEIT: fine dining, chandeliers, piano, waiters bring the food to your table
+  { const r = room('gold', 15, 30, 20, 6.5, new THREE.MeshPhysicalMaterial({ map: woodTex('#3a2414', [8, 6]), roughness: .25, clearcoat: .6 }), new THREE.MeshStandardMaterial({ color: '#2a2219', side: THREE.BackSide, roughness: .85 }), [[0, 5.6, -1, '#ffd9a0', 55], [-8, 5, 3, '#ffcf8a', 25], [9, 5, -5, '#ffcf8a', 25]]);
+    r.soft = .35; const cloth = mat('#f6f2ea', { roughness: .9 });
+    // gold wall panels + chandeliers
+    for (const x of [-12, -6, 0, 6, 12]) box(.1, 4.2, .1, gold, x, 2.6, -9.9, r.g); box(30, .12, .1, gold, 0, 4.75, -9.9, r.g); box(30, .12, .1, gold, 0, .5, -9.9, r.g);
+    for (const [x, z] of [[-7, -2], [0, -2], [7, -2], [-7, 4], [0, 4], [7, 4]]) { cyl(.01, .01, 1, mat('#222'), x, 6, z, r.g, 4); const ch = new THREE.Group(); ch.position.set(x, 5.3, z); r.g.add(ch); const ring = new THREE.Mesh(new THREE.TorusGeometry(.55, .035, 8, 32), gold); ring.rotation.x = Math.PI / 2; ch.add(ring); for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; const b2 = new THREE.Mesh(new THREE.SphereGeometry(.07, 8, 6), new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffd9a0', emissiveIntensity: 2.5 })); b2.position.set(Math.cos(a) * .55, .05, Math.sin(a) * .55); ch.add(b2); } for (let k = 0; k < 10; k++) { const c = new THREE.Mesh(new THREE.OctahedronGeometry(.05, 0), new THREE.MeshPhysicalMaterial({ color: '#fff', transmission: .8, roughness: 0 })); c.position.set(Math.cos(k) * .4, -.25 - (k % 3) * .1, Math.sin(k) * .4); ch.add(c); } }
+    for (const [x, z] of [[-9, -3], [-3, -3], [3, -3], [9, -3], [-9, 3], [-3, 3], [3, 3], [9, 3]]) tableSet(r, x, z, cloth, 4, mat('#2a1a10', { roughness: .4 }));
+    // kitchen pass with chef + bar
+    rb(r, 8, 1.2, 1, mat('#1b1712', { roughness: .3 }), 0, .6, -8.6); box(8.2, .06, 1.1, gold, 0, 1.23, -8.6, r.g); const pass = new THREE.Mesh(new THREE.PlaneGeometry(8, 1.6), new THREE.MeshStandardMaterial({ color: '#ffe9c4', emissive: '#ffd28a', emissiveIntensity: .8 })); pass.position.set(0, 2.2, -9.85); r.g.add(pass);
+    npcAt(r, -1.5, -9.3, 0, 'idle', '#ffffff'); npcAt(r, 1.8, -9.3, 0, 'idle', '#ffffff');
+    rb(r, 1, 1.1, 6, mat('#1b1712', { roughness: .3 }), 13.6, .55, 5); box(1.2, .06, 6.2, gold, 13.6, 1.13, 5, r.g);
+    for (let k = 0; k < 9; k++) cyl(.06, .06, .38, new THREE.MeshPhysicalMaterial({ color: pick(['#5a0f1a', '#e9d9a6', '#2d6a4f']), transmission: .4, roughness: .1 }), 14.6, 1.6 + (k % 3) * .45, 2.8 + (k / 3 | 0) * 2, r.g, 10);
+    // piano
+    { const pg = new THREE.Group(); pg.position.set(-12, 0, -7); pg.rotation.y = .6; r.g.add(pg); const pb = mat('#0b0b0d', { roughness: .15, metalness: .2 }); box(1.6, .35, 2.2, pb, 0, 1, 0, pg); for (const [a, b2] of [[-.7, -1], [.7, -1], [0, .9]]) cyl(.06, .06, .85, pb, a, .43, b2, pg, 8); box(1.5, .06, .25, mat('#f4f1ea'), 0, .98, 1.2, pg); const lid = box(1.6, .03, 2.1, pb, 0, 1.6, -.1, pg); lid.rotation.x = -.5; const wp = at(r, -12, -7); addBoxC('gold', wp.x, wp.z, 1.2, 1.3); }
+    const sgm = new THREE.MeshStandardMaterial({ map: signTex('NEON GOLDENE MAHLZEIT', 'Fine Dining', '#14110a', '#f1c84b', true), emissive: '#fff', emissiveIntensity: .7 }); sgm.emissiveMap = sgm.map; const sg = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.6), sgm); sg.position.set(0, 5.6, -9.85); r.g.add(sg);
+    // waiters walk from the pass to your table
+    for (let k = 0; k < 2; k++) { const n = makeCharacter('#111'); const home = at(r, -2 + k * 4, -7.2); n.root.position.copy(home); n.play('idle'); roomNPCs.push(n); const tray = new THREE.Group(); const tm = new THREE.Mesh(new THREE.CylinderGeometry(.25, .25, .02, 20), gold); tray.add(tm); const cloche = new THREE.Mesh(new THREE.SphereGeometry(.16, 14, 8, 0, 7, 0, 1.5), mat('#dfe6ee', { metalness: 1, roughness: .2 })); cloche.position.y = .01; tray.add(cloche); tray.position.set(0, 1.25, .35); tray.visible = false; n.root.add(tray); waiters.push({ n, home, tray, job: null, room: r }); }
+    interacts.push({ loc: 'gold', seatOnly: true, pos: at(r, 0, 0), r: 14, label: 'Beim Kellner bestellen', fn: () => {
+      if (!player.seat || player.seat.loc !== 'gold') return toast('Bitte erst an einen Tisch setzen – der Kellner kommt dann zu dir.', '#f1c84b');
+      openMenu('Neon Goldene Mahlzeit', 'Der Kellner bringt es an deinen Tisch.', [...['schnitzel', 'pasta', 'filet', 'salmon', 'tiramisu'].map(k => { const f = FOODS[k]; return [f[0], f[4], () => orderAtTable(() => consume(k, f[0], f[1], f[2], f[3], 0, 'eat'), f[0])]; }), ...['wine', 'whitewine', 'champ', 'water'].map(k => { const d = DRINKS[k]; return [d[0] + (d[4] ? ' 🍸' : ''), d[5], () => orderAtTable(() => consume(k, d[0], d[1], d[2], d[3], d[4]), d[0])]; })]); } }); }
+  // ---- 3 bars with different styles
+  const bar = (id, idx, W, D, wallC, floorC, accent, title, list, lights) => {
+    const r = room(id, idx, W, D, 4.8, new THREE.MeshPhysicalMaterial({ color: floorC, roughness: .25, clearcoat: .5 }), new THREE.MeshStandardMaterial({ color: wallC, side: THREE.BackSide, roughness: .85 }), lights); r.soft = .42;
+    rb(r, 1, 1.1, D - 5, mat('#141416', { roughness: .3, metalness: .3 }), W / 2 - 3, .55, -1); box(1.2, .06, D - 4.8, new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: .6 }), W / 2 - 3, 1.13, -1, r.g);
+    box(.6, 3, D - 4, mat('#0d0d10'), W / 2 - .4, 1.8, -1, r.g); const glow = new THREE.Mesh(new THREE.PlaneGeometry(D - 4.5, 2.4), new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: .7 })); glow.position.set(W / 2 - .72, 2, -1); glow.rotation.y = -Math.PI / 2; r.g.add(glow);
+    for (let sh = 0; sh < 3; sh++) for (let k = 0; k < 10; k++) cyl(.06, .06, .36, new THREE.MeshPhysicalMaterial({ color: pick(['#2d6a4f', '#5a2a12', '#f1d27a', '#9d0208', '#c9e4ff', '#e0b23c']), roughness: .1, transmission: .35 }), W / 2 - .8, 1.2 + sh * .8, -1 - (D - 5) / 2 + .5 + k * (D - 6) / 9, r.g, 10);
+    npcAt(r, W / 2 - 1.6, -1, -Math.PI / 2, 'idle', '#111');
+    for (let k = 0; k < 5; k++) { const z = -1 - (D - 6) / 2 + k * (D - 6) / 4, x = W / 2 - 4.3; cyl(.04, .04, .76, mat('#888', { metalness: 1 }), x, .38, z, r.g, 8); cyl(.26, .24, .1, new THREE.MeshStandardMaterial({ color: accent, roughness: .6 }), x, .8, z, r.g, 16); const wp = at(r, x, z); addSeat(id, wp.x - .1, wp.z, Math.PI / 2, 'stool', 'An die Bar setzen', .1); }
+    for (const [x, z] of [[-W / 2 + 3, -D / 2 + 3], [-W / 2 + 3, 1.5]]) { for (const [dx, dz, yaw] of [[0, -1.2, 0], [0, 1.2, Math.PI]]) { const s2 = new THREE.Group(); s2.position.set(x + dx, 0, z + dz); s2.rotation.y = yaw; r.g.add(s2); box(2.2, .42, .8, new THREE.MeshPhysicalMaterial({ color: accent, roughness: .8, sheen: .6 }), 0, .25, 0, s2); box(2.2, .7, .2, new THREE.MeshPhysicalMaterial({ color: accent, roughness: .8, sheen: .6 }), 0, .7, -.35, s2); for (const t of [-.5, .5]) { const wp = at(r, x + dx + t * Math.cos(yaw), z + dz); addSeat(id, wp.x, wp.z - Math.cos(yaw) * .08, yaw, 'sit', 'Hinsetzen', .0); } } rb(r, 1.6, .5, .8, mat('#141416', { roughness: .2, metalness: .4 }), x, .25, z); }
+    const sgm = new THREE.MeshStandardMaterial({ map: signTex(title, null, '#0a0a0e', accent, true), emissive: '#fff', emissiveIntensity: .8 }); sgm.emissiveMap = sgm.map; const sg = new THREE.Mesh(new THREE.PlaneGeometry(5, 1.1), sgm); sg.position.set(0, 3.6, -D / 2 + .06); r.g.add(sg);
+    box(W - 2, .05, .05, neon(accent), 0, 4.7, -D / 2 + .1, r.g);
+    interacts.push({ loc: id, pos: at(r, W / 2 - 4.8, -1), r: 3.4, label: `${title}: Drinks bestellen`, fn: () => drinkMenu(title, 'Prost! (🍸 = mit Alkohol, nur im Spiel)', list, false, foodMenuItems(['chips'])) });
+  };
+  bar('bar1', 16, 16, 12, '#1d2a31', '#2a3a42', '#19c3c6', 'HAFENBAR', ['beer', 'shot', 'gin', 'mojito', 'whisky', 'cola', 'water'], [[0, 4.2, 0, '#bff6ff', 30], [5, 3, -2, '#19c3c6', 20], [-5, 3, 2, '#ffd9a0', 14]]);
+  bar('bar2', 17, 16, 12, '#151020', '#1b1626', '#b66bff', 'SKYLINE BAR', ['gin', 'mojito', 'sunrise', 'whisky', 'champ', 'virgin', 'water'], [[0, 4.2, 0, '#e0c8ff', 28], [5, 3, -2, '#b66bff', 22], [-5, 3, 2, '#ff9ecb', 12]]);
+  bar('bar3', 18, 16, 12, '#22113a', '#1a0d2a', '#ff3d8b', 'NEON LOUNGE', ['sekt', 'champ', 'sunrise', 'mojito', 'virgin', 'beer', 'water'], [[0, 4.2, 0, '#ffc8e0', 28], [5, 3, -2, '#ff3d8b', 22], [-5, 3, 2, '#19e3c6', 12]]);
+}
+const foodFx = { spit: null };
+function orderAtTable(serve, name) { // a waiter brings it to the player's table, then you eat/drink
+  const w = waiters.find(x => !x.job) || waiters[0]; const s = player.seat; if (!s) return;
+  w.job = { to: s.pos.clone().add(s.table ? s.table.clone().sub(s.pos).multiplyScalar(.45) : new V3()), serve, phase: 'go', t: 0 }; w.tray.visible = true; toast(`🤵 Sehr gern. ${name} kommt sofort.`, '#f1c84b');
+}
+function updateFood(dt) {
+  if (foodFx.spit && player.loc === 'doener') foodFx.spit.rotation.y += dt * .8;
+  for (const w of waiters) { const j = w.job, R = w.n.root; if (!j) continue; j.t += dt;
+    const target = j.phase === 'go' ? j.to : w.home; const dx = target.x - R.position.x, dz = target.z - R.position.z, d = Math.hypot(dx, dz);
+    if (d > .25) { const sp = 1.7; R.position.x += dx / d * sp * dt; R.position.z += dz / d * sp * dt; R.rotation.y = Math.atan2(dx, dz) + CHAR_ROT; w.n.play('walk', 1); }
+    else if (j.phase === 'go') { j.phase = 'back'; w.tray.visible = false; if (player.seat && player.loc === 'gold') j.serve(); else toast('Der Kellner hat dich nicht mehr gefunden.', '#ffb347'); }
+    else { w.job = null; w.n.play('idle'); R.rotation.y = CHAR_ROT; }
+    if (j.t > 40) { w.job = null; R.position.copy(w.home); w.tray.visible = false; } }
+  // closing time: guests are asked to leave
+  const h = SHOP_HOURS[player.loc]; if (h && !isOpenH(h) && !fadeBusy() && performance.now() - (foodFx.closing || 0) > 1500) { foodFx.closing = performance.now(); exitShop(); toast(`🔒 Wir schließen jetzt. Öffnungszeiten: ${hoursTxt(h)} Uhr.`, '#ffb347'); }
 }
 
 // ---------------------------------------------------------------- amusement park on the island: rides & mini games
@@ -1980,7 +2288,7 @@ function aimBone(b, c, dir, w) { // rotate bone b (in world space) so that b->c 
 }
 const _pq1 = new THREE.Quaternion(), _pq2 = new THREE.Quaternion(), _pe = new THREE.Euler(), _pid = new THREE.Quaternion();
 function boneRot(b, e, w) { if (!b || !e) return; _pq1.setFromEuler(_pe.set(e[0], e[1], e[2])); _pq2.copy(_pid).slerp(_pq1, w); b.quaternion.multiply(_pq2); }
-const HOLD_ITEMS = ['champ', 'sekt', 'whisky', 'cocktail', 'beer', 'cola', 'burger', 'doener', 'fork', 'cig', 'vape'];
+const HOLD_ITEMS = ['champ', 'sekt', 'whisky', 'cocktail', 'beer', 'cola', 'burger', 'doener', 'fork', 'cig', 'vape', 'cup', 'chips'];
 function holdItem(kind) { // small props for the right hand
   const g = new THREE.Group(); const glass = new THREE.MeshPhysicalMaterial({ color: '#ffffff', transmission: .9, roughness: .05, thickness: .02, transparent: true, opacity: .45 });
   const liq = c => new THREE.MeshStandardMaterial({ color: c, roughness: .2, emissive: c, emissiveIntensity: .15 });
@@ -1991,6 +2299,8 @@ function holdItem(kind) { // small props for the right hand
   else if (kind === 'beer' || kind === 'cola') { add(new THREE.CylinderGeometry(.033, .03, .13, 14), kind === 'cola' ? new THREE.MeshStandardMaterial({ color: '#c8102e', metalness: .7, roughness: .3 }) : glass, .06); if (kind === 'beer') add(new THREE.CylinderGeometry(.029, .027, .11, 14), liq('#e5a823'), .055); }
   else if (kind === 'burger') { add(new THREE.CylinderGeometry(.05, .05, .025, 16), liq('#d99a4e'), .02); add(new THREE.CylinderGeometry(.052, .052, .02, 16), liq('#5a2d14'), .042); add(new THREE.SphereGeometry(.05, 16, 8, 0, 7, 0, 1.6), liq('#d99a4e'), .052).scale.y = .6; }
   else if (kind === 'doener') { add(new THREE.ConeGeometry(.045, .16, 12), liq('#e9d2a0'), .06).rotation.x = Math.PI; add(new THREE.SphereGeometry(.035, 10, 8), liq('#7fbf4d'), .12); }
+  else if (kind === 'cup') { add(new THREE.CylinderGeometry(.035, .028, .09, 14), new THREE.MeshStandardMaterial({ color: '#f4f1ea', roughness: .4 }), .045); add(new THREE.CylinderGeometry(.031, .031, .005, 14), liq('#4a2c1a'), .085); }
+  else if (kind === 'chips') { add(new THREE.BoxGeometry(.12, .16, .05), new THREE.MeshStandardMaterial({ color: '#e63946', roughness: .3, metalness: .4 }), .06); }
   else if (kind === 'fork') { add(new THREE.CylinderGeometry(.004, .004, .16, 6), new THREE.MeshStandardMaterial({ color: '#ddd', metalness: 1, roughness: .2 }), .05); }
   else if (kind === 'cig' || kind === 'vape') { const c = kind === 'cig' ? add(new THREE.CylinderGeometry(.0045, .0045, .07, 8), liq('#f4f1ea')) : add(new THREE.BoxGeometry(.018, .09, .01), new THREE.MeshStandardMaterial({ color: '#2b2b33', metalness: .6, roughness: .3 })); c.rotation.z = Math.PI / 2; c.position.set(.03, .02, 0); if (kind === 'cig') { const tip = add(new THREE.SphereGeometry(.005, 6, 4), new THREE.MeshBasicMaterial({ color: '#ff5a1a' })); tip.position.set(.066, .02, 0); } }
   return g;
@@ -2380,13 +2690,14 @@ function applyLocation(id) {
   r.lights.forEach(([x, y, z, col, int], k) => { iLights[k].position.copy(r.base).add(new V3(x, y, z)); iLights[k].color.set(col); iLights[k].intensity = int; });
   const dark = !!r.dark, soft = r.soft || 1; hemi.intensity = (dark ? .1 : .5) * soft; sun.intensity = (dark ? 0 : 1.2) * soft; scene.environmentIntensity = (dark ? .15 : .6) * (soft < 1 ? .7 : 1);
   music.on = id === 'disco'; sky.visible = false; renderer.toneMappingExposure = .62; stars.visible = false; for (const l of nearLights) l.intensity = 0; headLight.intensity = 0; if (bloom) { bloom.strength = dark || id === 'disco' ? .7 : .25; bloom.threshold = .7; } if (grade) { grade.uniforms.uTint.value.set(1, 1, 1); grade.uniforms.uSat.value = 1.08; grade.uniforms.uVig.value = .35; }
-  scene.background = new THREE.Color(dark ? '#05030a' : '#1c1a22'); scene.fog = null;
+  scene.background = new THREE.Color(dark ? '#05030a' : '#1c1a22'); scene.fog = r.fog || null;
 }
 function enterShop(id) {
   const r = rooms[id]; if (!r || net.jailed) return;
+  if (SHOP_HOURS[id] && !isOpenH(SHOP_HOURS[id]) && !net.admin) return toast(`🔒 Geschlossen. Öffnungszeiten: ${hoursTxt(SHOP_HOURS[id])} Uhr.`, '#ffb347');
   fade(() => {
     applyLocation(id); player.pos.copy(r.spawn); player.yaw = Math.PI; camYaw = player.yaw;
-    toast(({ gym: 'Willkommen im Power Gym', disco: 'Willkommen im Neon Club', kiosk: 'Kiosk 24 – immer offen', bank: 'Stadtbank – Guten Tag!', tanke: 'TANKE-Shop', villa: 'Willkommen in der Chefvilla, Chef!', vip: '⭐ Willkommen in der VIP-Lounge, 42. Etage', own: '🏝️ Willkommen zu Hause in der Iron Villa!' })[id]);
+    toast(({ gym: 'Willkommen im Power Gym', disco: 'Willkommen im Neon Club', kiosk: 'Kiosk 24 – immer offen', bank: 'Stadtbank – Guten Tag!', tanke: 'TANKE-Shop', villa: 'Willkommen in der Chefvilla, Chef!', vip: '⭐ Willkommen in der VIP-Lounge, 42. Etage', own: '🏝️ Willkommen zu Hause in der Iron Villa!', burger: '🍔 Willkommen bei Neon Burger!', doener: '🥙 Iron Döner – mit alles?', gold: '🍽️ Willkommen in der Neon Goldenen Mahlzeit. Bitte nehmen Sie Platz.', bar1: '🍺 Hafenbar', bar2: '🍸 Skyline Bar', bar3: '🥂 Neon Lounge', sauna1: '♨️ Finnische Sauna – 90 °C', sauna2: '♨️ Bio-Sauna – 60 °C', steam: '💨 Dampfbad' })[id] || '');
   });
 }
 function exitShop() {
@@ -2675,7 +2986,7 @@ function updateNet(dt) {
     r.ch.root.rotation.y += angDiff(r.ch.root.rotation.y, +s2.yaw || 0) * k;
     const wantSuit = !!SKINS[s2.sk]?.suit;
     if (((s2.gd === 'f' || s2.gd === 'm') && r.gd !== s2.gd) || wantSuit !== !!r.ch.suit) { if (s2.gd === 'f' || s2.gd === 'm') r.gd = s2.gd; const vis = r.ch.root.visible, pos = r.ch.root.position.clone(); scene.remove(r.ch.root); r.ch = makeCharacter(null, hashRng(r.seed || r.peer), r.gd, wantSuit); r.ch.root.position.copy(pos); r.ch.root.visible = vis; if (r.tag) r.ch.root.add(r.tag); }
-    r.ch.setLook(SKINS[s2.sk] ? s2.sk : 'normal', !!s2.ice); r.ch.setScarf(!!s2.sc); r.ch.play(['idle', 'walk', 'jump', 'dance', 'swim'].includes(s2.a) ? s2.a : 'idle', clamp(+s2.ts || 1, -3, 3)); { const po = Array.isArray(s2.po) ? s2.po : []; r.ch.setPose?.(POSES[po[0]] ? po[0] : null, ACTS[po[1]] ? po[1] : null, HOLD_ITEMS.includes(po[2]) ? po[2] : null); } if (!s2.ice) r.ch.mixer.update(dt);
+    r.ch.setLook(SKINS[s2.sk] ? s2.sk : 'normal', !!s2.ice); r.ch.setScarf(!!s2.sc); r.ch.play(['idle', 'walk', 'jump', 'dance', 'swim'].includes(s2.a) ? s2.a : 'idle', clamp(+s2.ts || 1, -3, 3)); { const po = Array.isArray(s2.po) ? s2.po : []; r.ch.setPose?.(POSES[po[0]] ? po[0] : null, ACTS[po[1]] ? po[1] : null, HOLD_ITEMS.includes(po[2]) ? po[2] : null); } if (!s2.ice) r.ch.mixer.update(dt); puffCheck(r.ch);
     if (Array.isArray(s2.c)) {
       const [cx, cy, cz, ch2, st] = s2.c.map(Number); ensureRemoteCar(r, typeof s2.col === 'string' && /^#[0-9a-f]{6}$/i.test(s2.col) ? s2.col : '#888', !!s2.pk);
       if ([cx, cz, ch2].every(Number.isFinite)) {
@@ -2774,7 +3085,7 @@ function updateAutoEvents(dt) {
 // money slider: exponential, so a short drag goes from 10 € to a billion
 function slideMoney(t) { if (t <= 0) return 0; const v = Math.pow(10, t / 1000 * 9); const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 1)); return Math.round(v / p) * p; }
 function moneyToSlide(v) { return v <= 1 ? 0 : clamp(Math.log10(v) / 9 * 1000, 0, 1000); }
-const TP_SPOTS = { city: () => ['out', shopDoors.bank.pos.clone().add(new V3(4, 0, -3))], beach: () => ['out', new V3(SHORE - 8, 0, 30)], island: () => ['out', new V3(VILLA.x - 26, 0, 6)], park: () => ['out', new V3(780, 0, 0)], villa: () => ['villa', rooms.villa.spawn.clone()], own: () => ownAccess() ? ['out', new V3(OWN.x0 + 10, 0, OWNC.z + 2)] : (toast('🔒 Die Privatinsel ist nur für den Owner.', '#ffb347'), null), vip: () => rooms.vip ? ['vip', rooms.vip.spawn.clone()] : null };
+const TP_SPOTS = { city: () => ['out', shopDoors.bank.pos.clone().add(new V3(4, 0, -3))], beach: () => ['out', new V3(SHORE - 8, 0, 30)], island: () => ['out', new V3(VILLA.x - 26, 0, 6)], park: () => ['out', new V3(780, 0, 0)], villa: () => ['villa', rooms.villa.spawn.clone()], spa: () => ['out', new V3(1085, 0, 390)], own: () => ownAccess() ? ['out', new V3(OWN.x0 + 10, 0, OWNC.z + 2)] : (toast('🔒 Die Privatinsel ist nur für den Owner.', '#ffb347'), null), vip: () => rooms.vip ? ['vip', rooms.vip.spawn.clone()] : null };
 function teleportSpot(k) {
   const t = TP_SPOTS[k]?.(); if (!t || net.jailed) return; const [loc, pos] = t; if (ride || mini) return toast('Erst die Fahrt oder das Spiel beenden.');
   leaveCar(); player.fly = false; action = null; closeMenu();
@@ -3082,6 +3393,7 @@ addEventListener('keydown', e => {
   if (k === 'm') { audio.muted = !audio.muted; toast(audio.muted ? 'Ton aus' : 'Ton an'); }
   if (k === 'h') $('help').style.display = $('help').style.display === 'none' ? 'block' : 'none';
   if (k === 'c') camFar = !camFar;
+  if (k === 'z' && !action) lightUp();
 });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; keys[e.code] = false; });
 const releaseAll = () => { for (const k in keys) keys[k] = false; };
@@ -3370,7 +3682,7 @@ function updateFoot(dt) {
   const mv = (K('w', 'arrowup') ? 1 : 0) - (K('s', 'arrowdown') ? 1 : 0);
   me.yaw += turn * 2.8 * dt;
   const sprint = K('shift', 'ShiftLeft') && stats.energy > 3 && mv > 0;
-  const swim = me.loc === 'out' && waterAt(me.pos.x, me.pos.z) && !isWinter() && me.y < WATER_Y - .5; me.swim = swim;
+  const pool = me.loc === 'out' && me.pos.x > 1000 ? poolAt(me.pos.x, me.pos.z) : null; const swim = me.loc === 'out' && ((waterAt(me.pos.x, me.pos.z) && !isWinter() && me.y < WATER_Y - .5) || (pool && pool.deep && me.y < pool.surf - .5)); me.swim = swim; me.swimY = pool ? pool.surf : WATER_Y;
   const sp = mv * (swim ? (sprint ? 4.2 : 2.6) : sprint ? 7 + stats.stamina * .04 : 3.6) * (mv < 0 ? .6 : 1);
   me.pos.x += Math.sin(me.yaw) * sp * dt; me.pos.z += Math.cos(me.yaw) * sp * dt;
   if (sprint) stats.energy = Math.max(0, stats.energy - dt * .5);
@@ -3378,7 +3690,7 @@ function updateFoot(dt) {
   if (me.loc === 'out') {
     pushOut(me.pos, .45, 'out');
     if (!me.fly) for (const c of allCars()) { const dx = me.pos.x - c.pos.x, dz = me.pos.z - c.pos.z, d = Math.hypot(dx, dz); if (d < 2 && d > .01) { me.pos.x += dx / d * (2 - d); me.pos.z += dz / d * (2 - d); } }
-    const lim = EXT + 30; me.pos.x = clamp(me.pos.x, -lim, OWN.x1 + 60); me.pos.z = clamp(me.pos.z, OWN.z0 - 60, lim + 60);
+    const lim = EXT + 30; me.pos.x = clamp(me.pos.x, -lim, OWN.x1 + 60); me.pos.z = clamp(me.pos.z, OWN.z0 - 60, SPA.z1 + 60);
   } else {
     const r = rooms[me.loc]; pushOut(me.pos, .45, me.loc);
     me.pos.x = clamp(me.pos.x, r.base.x - r.W / 2 + .6, r.base.x + r.W / 2 - .6); me.pos.z = clamp(me.pos.z, r.base.z - r.D / 2 + .6, r.base.z + r.D / 2 - .6);
@@ -3448,7 +3760,7 @@ function findInteract() {
 // ---------------------------------------------------------------- HUD
 const BARS = [['energy', 'Energie', '#7dffb0'], ['strength', 'Kraft', '#ff7a45'], ['stamina', 'Ausdauer', '#19e3c6'], ['fun', 'Spaß', '#ff3d8b']];
 $('bars').innerHTML = BARS.map(([k, l, c]) => `<div class="bar"><span>${l}</span><i><b id="b_${k}" style="background:${c}"></b></i><span id="t_${k}"></span></div>`).join('');
-$('help').innerHTML = '<kbd>F</kbd>Ein-/Aussteigen <kbd>E</kbd>Benutzen <kbd>Leertaste</kbd>Drift/Springen <kbd>C</kbd>Kamera <kbd>X</kbd>Werfen <kbd>R</kbd>Wurf wechseln <kbd>N</kbd>Handy <kbd>K</kbd>Skin <kbd>M</kbd>Ton <kbd>H</kbd>Hilfe';
+$('help').innerHTML = '<kbd>F</kbd>Ein-/Aussteigen <kbd>E</kbd>Benutzen <kbd>Leertaste</kbd>Drift/Springen <kbd>C</kbd>Kamera <kbd>X</kbd>Werfen <kbd>R</kbd>Wurf wechseln <kbd>N</kbd>Handy <kbd>K</kbd>Skin <kbd>Z</kbd>Rauchen <kbd>M</kbd>Ton <kbd>H</kbd>Hilfe';
 const mapCv = $('map'), mg = mapCv.getContext('2d'); let mapBg;
 // detailed minimap: pre-rendered at 2 px per metre, rotates with the player like a sat-nav
 const MAP = { x0: -EXT - 70, z0: -EXT - 70, x1: ISL.x1 + 50, z1: EXT + 70, s: 2 };
@@ -3493,7 +3805,7 @@ function drawMapBg() {
   // shops & labels
   g.font = 'bold 15px "Russo One", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   const icon = (x, z, col, t) => { g.fillStyle = col; g.beginPath(); g.arc(mx(x), mz(z), 11, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke(); g.fillStyle = '#fff'; g.fillText(t, mx(x), mz(z) + 1); };
-  for (const sh of SHOPS) { const d = shopDoors[sh.id]; if (d) icon(d.pos.x, d.pos.z, { gym: '#ff7a45', disco: '#ff3d8b', kiosk: '#2a9d8f', bank: '#1d3557', vip: '#d4a017' }[sh.id], sh.icon); }
+  for (const sh of SHOPS) { const d = shopDoors[sh.id]; if (d) icon(d.pos.x, d.pos.z, { gym: '#ff7a45', disco: '#ff3d8b', kiosk: '#2a9d8f', bank: '#1d3557', vip: '#d4a017' }[sh.id] || sh.accent, sh.icon); }
   if (shopDoors.tanke) icon(shopDoors.tanke.pos.x, shopDoors.tanke.pos.z, '#e63946', 'T');
   icon(VILLA.x - 18, 0, '#e0b23c', '★'); icon(812, -40, '#ff3d8b', 'A'); icon(803, 44, '#2bb6d6', 'W'); icon(892, -8, '#4b2a5c', 'G'); icon(856, 22, '#ffd166', 'S'); icon(872, 30, '#2e7d32', 'B'); icon(924, -3, '#ffb347', 'R');
   g.font = 'bold 22px "Russo One", sans-serif'; g.fillStyle = 'rgba(255,255,255,.75)';
@@ -3616,7 +3928,7 @@ function optimizeScene() { // tiny props don't need to cast shadows: fewer draw 
       fp.updateMatrixWorld(true); for (const [o, mw] of snap) if (!o.matrixWorld.equals(mw)) o.userData.dyn = true; player.loc = savedLoc;
     }
   }
-  for (const r of scene.children) if (['world', 'sea', 'funpark', 'statue', 'ownisl'].includes(r.name)) { const [x, y] = mergeStatic(r); console.info(`merge ${r.name}: ${x} -> ${y}`); }
+  for (const r of scene.children) if (['world', 'sea', 'funpark', 'statue', 'ownisl', 'spaisl'].includes(r.name)) { const [x, y] = mergeStatic(r); console.info(`merge ${r.name}: ${x} -> ${y}`); }
   scene.traverse(o => { if (o.isMesh && !o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); });
 }
 const perf = { acc: 0, n: 0, fps: 60, low: 0, high: 0, level: 0, show: (() => { try { return localStorage.getItem('inc-fps') !== '0'; } catch (e) { return true; } })() };
@@ -3672,7 +3984,7 @@ function step(dt) {
   if (ride) updateRide(dt); else if (mini) me.ch.play('idle'); else if (me.mode === 'foot') updateFoot(dt);
   else { me.pos.copy(pc.pos); }
   if (me.mode !== 'foot' && me.seat) standUp(); if (me.mode !== 'foot' && me.consume) me.consume = null;
-  updateConsume(dt); updateOwner(dt);
+  updateConsume(dt); updateOwner(dt); updateSpa(dt); updateFood(dt); updatePuffs(dt); puffCheck(me.ch);
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
   if (!net.state.frozen) { updatePeds(dt); for (const n of roomNPCs) n.mixer.update(dt); }
   updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
@@ -3731,12 +4043,14 @@ async function boot() {
   initFacades();
   buildWorld();
   buildInteriors();
+  foodRooms();
   buildJail();
   buildSea();
   buildFunPark();
   buildVipLounge();
   buildStatue();
   buildOwnerIsland();
+  buildSpaIsland();
   buildParkour();
   // the player's car and a few parked cars
   makeCar('sports', '#b3121b', -30, 3.5, Math.PI / 2);
@@ -3754,7 +4068,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
