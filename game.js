@@ -3018,6 +3018,84 @@ function updateTVStation(dt) {
     if (player.loc === 'tvst' && tvst.roomG) { tvst.roomG.save(); tvst.roomG.scale(.8, .8); drawNews(tvst.roomG, 960, 540, t); tvst.roomG.restore(); tvst.roomTex.needsUpdate = true; } }
 }
 
+// ---------------------------------------------------------------- NPCs talk (speech bubbles, conversations) + RP jobs from the JOBCENTER
+SHOPS.push({ id: 'jobs', name: 'JOBCENTER', sub: 'Jobs · Taxi · Lieferdienst · Stadtreinigung', block: [2, 2], side: [0, -1], cells: 1, h: 9, wall: '#e9e4da', accent: '#2a9d8f', sign: ['#1d3557', '#ffffff'], icon: '💼' });
+SHOP_WELCOME.jobs = '💼 JOBCENTER – Hier findet jeder Arbeit!';
+const NPC_LINES = ['Schönes Wetter heute, oder?', 'Hast du den Iron Kart Sport 3000 gesehen? Wahnsinn!', 'Ich geh gleich zu Neon Burger.', 'Im Zauberwald soll es leuchtende Wesen geben …', 'Die Mieten hier … zum Glück gibt’s die Residenz.', 'Heute Abend Party im Neon Club!', 'Mein Döner war heute perfekt.', 'Hast du schon die Spa-Insel probiert?', 'Ich muss noch zur Bank.', 'Die Baustelle am Hafen wird bald fertig.', 'Pass auf, die Autofahrer hier sind wild!', 'Ich liebe diese Stadt bei Nacht.', 'Hast du NEON TV geschaut?', 'Der Chef soll eine eigene Insel haben …', 'Neue Schuhe von IRON STYLE!', 'Mein Chef hat mir heute frei gegeben.', 'Wo ist hier der nächste Kiosk?', 'Ich hab im Lotto gewonnen … nur 2 Euro.'];
+const NPC_REPLIES = { hi: ['Mir geht’s super, danke!', 'Ganz okay. Viel Stress im Büro.', 'Bestens! Die Sonne scheint in Neon City.', 'Müde … zu lange in der Hafenbar gewesen.'], bye: ['Tschüss!', 'Bis bald!', 'Mach’s gut!', 'Ciao!'] };
+const bubbles = []; let bubbleT = 2;
+function bubbleSprite() { const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true })); sp.scale.set(3.6, .9, 1); sp.renderOrder = 11; sp.visible = false; scene.add(sp); return { sp, cv, tex, t: 0, ped: null }; }
+function showBubble(ped, text, dur = 4) {
+  let b = bubbles.find(b => b.ped === ped) || bubbles.find(b => b.t <= 0); if (!b) { if (bubbles.length >= 6) return; b = bubbleSprite(); bubbles.push(b); }
+  const g = b.cv.getContext('2d'); g.clearRect(0, 0, 512, 128); g.font = '600 26px "Barlow Semi Condensed", sans-serif'; const w = Math.min(500, g.measureText(text).width + 40);
+  g.fillStyle = 'rgba(255,255,255,.94)'; g.beginPath(); g.roundRect(256 - w / 2, 10, w, 74, 22); g.fill(); g.beginPath(); g.moveTo(240, 82); g.lineTo(256, 112); g.lineTo(272, 82); g.fill();
+  g.fillStyle = '#16161d'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 48, 480); b.tex.needsUpdate = true; b.ped = ped; b.t = dur; b.sp.visible = true;
+}
+function updateTalk(dt) {
+  for (const b of bubbles) { if (b.t <= 0) continue; b.t -= dt; const r = b.ped?.ch?.root; if (!r || b.t <= 0 || player.loc !== 'out') { b.sp.visible = false; b.t = Math.min(b.t, 0); continue; } b.sp.position.copy(r.position).setY(r.position.y + 2.55); }
+  if (player.loc !== 'out') return; bubbleT -= dt; if (bubbleT > 0) return; bubbleT = 2.5 + Math.random() * 3;
+  const cam = camera.position, near = peds.filter(p => p.state === 'walk' && p.ch.root.position.distanceToSquared(cam) < 40 * 40); if (!near.length) return;
+  const a = pick(near); showBubble(a, pick(NPC_LINES));
+  const b2 = near.find(p => p !== a && p.ch.root.position.distanceTo(a.ch.root.position) < 6); if (b2) setTimeout(() => b2.state === 'walk' && showBubble(b2, pick(['Echt jetzt?', 'Haha, stimmt!', 'Ja, total!', 'Erzähl mehr!', 'Krass.', 'Ich auch!'])), 1800);
+}
+function nearestPed(p, r = 2.4) { let best = null, bd = r * r; for (const q of peds) { if (q.state !== 'walk' && q.state !== 'talk') continue; const d = q.ch.root.position.distanceToSquared(p); if (d < bd) { bd = d; best = q; } } return best; }
+function talkTo(q) {
+  q.state = 'talk'; q.t = 12; q.ch.play('idle'); showBubble(q, pick(['Hallo! Was gibt’s?', 'Hey du!', 'Ja bitte?', 'Moin!']), 3);
+  openMenu('💬 Gespräch', 'Was möchtest du sagen?', [
+    ['Wie geht’s dir?', 0, () => { showBubble(q, pick(NPC_REPLIES.hi)); q.t = 4; stats.fun = Math.min(100, stats.fun + 1); }],
+    ['Was ist gerade los in der Stadt?', 0, () => { const n = pick(cityNews()); showBubble(q, n.length > 46 ? n.slice(0, 44) + '…' : n, 5); toast('💬 ' + n); q.t = 5; }],
+    ['Hast du einen Job für mich?', 0, () => { showBubble(q, 'Frag mal im JOBCENTER – oder bring das hier weg!'); q.t = 4; if (!job && !rp) startJob(); }],
+    ['Wo finde ich …?', 0, () => setTimeout(() => openMenu('Wegbeschreibung', 'Ich zeig’s dir auf der Karte.', [['🍔 Essen', 'burger'], ['🚗 Autohaus', 'autohaus'], ['👕 Kleidung', 'cloth'], ['🏠 Wohnungen', 'resid'], ['💼 Jobcenter', 'jobs'], ['📺 NEON TV', 'tvst']].map(([n, id]) => [n, 0, () => { const d = shopDoors[id]; if (!d) return; waypoint = d.pos.clone(); showBubble(q, 'Da lang! Ich hab’s dir markiert.'); toast(`📍 Ziel auf der Karte markiert: ${n}`, '#19e3ff'); }])), 40)],
+    ['Tschüss', 0, () => { showBubble(q, pick(NPC_REPLIES.bye), 2); q.t = 1.5; }],
+  ]);
+}
+let waypoint = null;
+// ---- RP jobs
+let rp = null; const rpBeam = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 60, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#19e3ff', transparent: true, opacity: .35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); rpBeam.visible = false; scene.add(rpBeam);
+function curbPoint() { const bi = Math.floor(rnd() * 6) - 3, bj = Math.floor(rnd() * 6) - 3, side = Math.floor(rnd() * 4), t = 14 + rnd() * 36; const P = [[bi * S + t, bj * S + RW + 1.2], [bi * S + S - RW - 1.2, bj * S + t], [bi * S + t, bj * S + S - RW - 1.2], [bi * S + RW + 1.2, bj * S + t]][side]; return new V3(P[0], 0, P[1]); }
+function rpStart(kind) {
+  if (rp) return toast('Du hast schon einen Job. Beende ihn zuerst (im Jobcenter oder Handy).', '#ffb347');
+  if (kind === 'taxi') { rp = { kind, rides: 0, earned: 0 }; taxiNext(); toast('🚕 Taxi-Job: Fahr zum blauen Marker und hol den Fahrgast ab.', '#19e3ff'); }
+  if (kind === 'trash') { const c = curbPoint(); rp = { kind, bags: [], earned: 0, t: 240 }; const bm = mat('#1b1b1b', { roughness: .6 });
+    for (let k = 0; k < 8; k++) { const p = c.clone().add(new V3((rnd() - .5) * 60, 0, (rnd() - .5) * 60)); if (inBlock(p.x, p.z)) p.y = .15; const m = new THREE.Mesh(new THREE.SphereGeometry(.45, 10, 8), bm); m.scale.set(1, 1.3, 1); m.position.set(p.x, (p.y || 0) + .5, p.z); scene.add(m); const knot = box(.12, .25, .12, mat('#ffd23f'), 0, .55, 0, m); rp.bags.push(m); }
+    toast('🧹 Stadtreinigung: Sammle 8 Müllsäcke ein (gelbe Punkte auf der Karte). 4 Minuten Zeit.', '#7dffb0'); }
+  if (kind === 'music') { if (player.loc !== 'out' || player.mode !== 'foot') return toast('Stell dich draußen auf die Straße.'); rp = { kind, t: 0, earned: 0 }; player.ch.play('dance'); toast('🎸 Straßenmusik! Bleib stehen – je mehr Leute in der Nähe, desto mehr Trinkgeld.', '#ffd23f'); }
+  if (kind === 'deliver') { if (job) return toast('Du hast schon einen Lieferjob.'); startJob(); }
+  updateRpInfo();
+}
+function rpStop(msg) { if (!rp) return; if (rp.bags) rp.bags.forEach(b => scene.remove(b)); toast(msg || `Schicht beendet. Verdient: ${fmt(rp.earned)}`, '#7dffb0'); rp = null; rpBeam.visible = false; updateRpInfo(); }
+function taxiNext() { rp.phase = 'pick'; rp.at = curbPoint(); rpBeam.position.copy(rp.at); rpBeam.material.color.set('#19e3ff'); rpBeam.visible = true; rp.t = 0; }
+function rpPay(v, msg) { v = Math.round(v); stats.cash += v; rp.earned += v; ding(); toast(`${msg} +${fmt(v)}`, '#7dffb0'); updateHUD(); }
+function updateRp(dt) {
+  if (waypoint && player.pos.distanceTo(waypoint) < 6) { waypoint = null; toast('📍 Ziel erreicht!'); }
+  if (!rp) return; const me = player, car = me.mode === 'car' ? cars[playerCarIdx] : null, p = car ? car.pos : me.pos; rpBeam.material.opacity = .25 + Math.sin(performance.now() / 200) * .1;
+  if (rp.kind === 'taxi') { rp.t += dt; const d = Math.hypot(p.x - rp.at.x, p.z - rp.at.z);
+    if (car && d < 7 && car.vel.length() < 3) { if (rp.phase === 'pick') { rp.phase = 'drop'; rp.from = rp.at.clone(); do rp.at = curbPoint(); while (rp.at.distanceTo(rp.from) < 90); rp.t = 0; rp.limit = 20 + rp.at.distanceTo(rp.from) / 6; rpBeam.position.copy(rp.at); rpBeam.material.color.set('#ffd23f'); toast(`🧍 Fahrgast steigt ein: „${pick(['Zum Hafen, bitte!', 'Schnell, ich bin spät dran!', 'Fahr vorsichtig …', 'Einmal quer durch die Stadt!'])}“`, '#ffd23f'); }
+      else { const dist = rp.at.distanceTo(rp.from), tip = rp.t < rp.limit ? Math.round(dist * .12) : 0; rp.rides++; rpPay(25 + dist * .35 + tip, tip ? `🚕 Fahrt ${rp.rides} geschafft – mit Trinkgeld!` : `🚕 Fahrt ${rp.rides} geschafft.`); taxiNext(); } }
+    if (!car && rp.t > 1) { rp.t = 0; toast('🚕 Für den Taxi-Job musst du im Auto sitzen.', '#ffb347'); } }
+  if (rp.kind === 'trash') { rp.t -= dt; for (let k = rp.bags.length - 1; k >= 0; k--) { const b = rp.bags[k]; b.rotation.y += dt; if (me.mode === 'foot' && Math.hypot(p.x - b.position.x, p.z - b.position.z) < 1.8) { scene.remove(b); rp.bags.splice(k, 1); rpPay(12, `🗑️ Müllsack eingesammelt (${8 - rp.bags.length}/8)`); } }
+    if (!rp.bags.length) { rpPay(40, '🧹 Alles sauber! Bonus'); rpStop(); } else if (rp.t <= 0) rpStop('🧹 Zeit um. Schicht beendet.'); }
+  if (!rp) return updateRpInfo();
+  if (rp.kind === 'music') { rp.t += dt; if (me.mode !== 'foot' || me.loc !== 'out' || K('w', 'arrowup') || K('s', 'arrowdown') || K('a', 'arrowleft') || K('d', 'arrowright')) return rpStop(`🎸 Auftritt beendet. Trinkgeld gesamt: ${fmt(rp.earned)}`);
+    if (me.ch.anim !== 'dance') me.ch.play('dance'); if (rp.t > 5) { rp.t = 0; const fans = peds.filter(q => q.ch.root.position.distanceTo(me.pos) < 18).length; const v = Math.round(Math.random() * 3 + fans * 1.5); if (v > 0) { rpPay(v, `🎸 ${fans} Zuhörer – Trinkgeld`); const q = nearestPed(me.pos, 18); if (q) showBubble(q, pick(['Bravo!', 'Super Song!', 'Zugabe!', 'Wow 👏'])); } } }
+  updateRpInfo();
+}
+function updateRpInfo() { let el = document.getElementById('rpinfo'); if (!el) { el = document.createElement('div'); el.id = 'rpinfo'; el.style.cssText = 'position:fixed;left:12px;top:190px;z-index:20;background:rgba(10,8,25,.75);color:#fff;font:600 14px sans-serif;padding:8px 12px;border-radius:10px;border-left:4px solid #19e3ff;display:none;max-width:240px'; document.body.append(el); }
+  if (!rp) { el.style.display = 'none'; return; } el.style.display = 'block'; const p = player.mode === 'car' ? cars[playerCarIdx].pos : player.pos;
+  el.innerHTML = rp.kind === 'taxi' ? `🚕 Taxi · ${rp.phase === 'pick' ? 'Fahrgast abholen' : 'Zum Ziel fahren'}<br>${Math.round(Math.hypot(p.x - rp.at.x, p.z - rp.at.z))} m · Fahrten: ${rp.rides} · ${fmt(rp.earned)}` : rp.kind === 'trash' ? `🧹 Müllsäcke: ${8 - rp.bags.length}/8 · ${Math.ceil(rp.t)} s<br>Verdient: ${fmt(rp.earned)}` : `🎸 Straßenmusik · ${fmt(rp.earned)}<br>Laufen beendet den Auftritt`; }
+function jobMenu() {
+  openMenu('💼 JOBCENTER', rp ? `Aktueller Job läuft – verdient: ${fmt(rp.earned)}` : 'Such dir einen Job aus. Bezahlt wird sofort.', [
+    ['🚕 Taxi-Fahrer (mit Auto)', 0, () => rpStart('taxi')], ['📦 Lieferdienst (Paket bringen)', 0, () => rpStart('deliver')], ['🧹 Stadtreinigung (Müll sammeln)', 0, () => rpStart('trash')], ['🎸 Straßenmusiker', 0, () => { exitShop(); setTimeout(() => rpStart('music'), 600); }],
+    ...(rp ? [['⛔ Aktuellen Job beenden', 0, () => rpStop()]] : [])]);
+}
+function jobRoom() {
+  const r = room('jobs', 25, 16, 12, 4.5, mat('#cfc9bf', { roughness: .6 }), new THREE.MeshStandardMaterial({ color: '#b9c4cc', side: THREE.BackSide, roughness: .9 }), [[0, 4, 0, '#fff4e0', 20], [-5, 4, -3, '#fff', 9]]); r.soft = .22;
+  rb(r, 8, 1.05, 1, mat('#1d3557', { roughness: .4 }), 0, .52, -3.5); box(8.1, .05, 1.1, mat('#2a9d8f'), 0, 1.07, -3.5, r.g); for (const x of [-2.5, 0, 2.5]) { npcAt(r, x, -4.4, 0, 'idle', '#f4f4f4'); box(.6, .4, .05, new THREE.MeshStandardMaterial({ color: '#111', emissive: '#19e3c6', emissiveIntensity: .4 }), x, 1.3, -3.2, r.g); }
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(7, 2.4), new THREE.MeshBasicMaterial({ map: canvasTex(700, 240, (g, w, h) => { g.fillStyle = '#1d3557'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = 'bold 34px "Russo One"'; g.fillText('OFFENE STELLEN', 24, 50); g.font = '26px sans-serif'; ['🚕 Taxi-Fahrer', '📦 Lieferdienst', '🧹 Stadtreinigung', '🎸 Straßenmusik'].forEach((t, k) => g.fillText(t, 30 + (k % 2) * 330, 110 + (k / 2 | 0) * 60)); }), toneMapped: false })); board.position.set(0, 3, -5.9); r.g.add(board);
+  for (const x of [-5, -3.5, 3.5, 5]) { const c = new THREE.Group(); c.position.set(x, 0, 2.5); r.g.add(c); box(.5, .06, .5, mat('#2a9d8f'), 0, .48, 0, c); box(.5, .55, .06, mat('#2a9d8f'), 0, .78, -.22, c); const wp = at(r, x, 2.5); addSeat('jobs', wp.x, wp.z, 0, 'sit', 'Warten', .03); }
+  interacts.push({ loc: 'jobs', pos: at(r, 0, -2.2), r: 3, label: '💼 Job aussuchen', fn: jobMenu });
+}
+
 // ---------------------------------------------------------------- pedestrians
 const peds = [];
 const RING = S - 18;
@@ -4203,8 +4281,10 @@ function updatePeds(dt) {
       p.ch.mixer.update(dt); continue;
     }
     if (p.state === 'lying') { p.t -= dt; if (p.t <= 0) { p.state = 'walk'; p.off = 0; p.ch.play('walk', p.speed * .8); } else { p.ch.mixer.update(dt); continue; } }
+    if (p.state === 'talk') { p.t -= dt; if (p.t <= 0) { p.state = 'walk'; p.ch.play('walk', p.speed * .8); } }
     root.position.copy(o.pos).addScaledVector(new V3(o.nx, 0, o.nz), -p.off);
     if (p.state === 'down') { if (p.ch.real) { root.rotation.set(0, Math.atan2(o.dx, o.dz), 0); if (p.ch.anim !== 'static') p.ch.play('static'); } else { root.rotation.set(-Math.PI / 2, Math.atan2(o.dx, o.dz), 0, 'YXZ'); root.position.y = .3; } }
+    else if (p.state === 'talk') root.rotation.set(0, Math.atan2(player.pos.x - root.position.x, player.pos.z - root.position.z) + CHAR_ROT, 0);
     else { root.rotation.set(0, Math.atan2(o.dx, o.dz) + CHAR_ROT, 0); }
     p.ch.mixer.update(dt);
   }
@@ -4301,6 +4381,7 @@ function findInteract() {
     const d = Math.hypot(p.x - it.pos.x, p.z - it.pos.z); if (d < it.r && d < bd) { bd = d; best = it; }
   }
   if (inCarNow && best && cars[playerCarIdx].vel.length() > 1.5) best = null;
+  if (!best && !inCarNow && player.loc === 'out' && !player.seat) { const q = nearestPed(player.pos, 2.4); if (q) best = { label: '💬 Ansprechen', pos: q.ch.root.position, fn: () => talkTo(q) }; }
   return best;
 }
 
@@ -4373,6 +4454,7 @@ function drawMap() {
   for (const pd of peds) if (pd.ch.root.visible) { const q = pd.ch.root.position; mg.fillStyle = pd.admin ? '#ffd166' : 'rgba(255,255,255,.75)'; mg.fillRect(mx(q.x) - 1.5, mz(q.z) - 1.5, 3, 3); }
   for (const r of net.remotes.values()) { const s3 = r.pres.s; if (!s3 || s3.l !== 'out' || !Array.isArray(s3.p)) continue; dot(+s3.p[0], +s3.p[2], 6, '#19e3c6'); }
   if (job) dot(job.target.x, job.target.z, 9 + Math.sin(performance.now() / 150) * 2, '#ffb347');
+  if (waypoint) dot(waypoint.x, waypoint.z, 8 + Math.sin(performance.now() / 150) * 2, '#19e3ff'); if (rp?.at) dot(rp.at.x, rp.at.z, 9 + Math.sin(performance.now() / 150) * 2, rp.phase === 'drop' ? '#ffd23f' : '#19e3ff'); if (rp?.bags) for (const b of rp.bags) dot(b.position.x, b.position.z, 5, '#ffd23f');
   mg.restore();
   const th = yaw - Math.PI, rot = (x, y) => [x * Math.cos(th) - y * Math.sin(th), x * Math.sin(th) + y * Math.cos(th)];
   if (job) { const [vx, vy] = rot(job.target.x - p.x, job.target.z - p.z); const d = Math.hypot(vx, vy); if (d * MAP.s * Z > 150) { mg.fillStyle = '#ffb347'; mg.strokeStyle = '#fff'; mg.lineWidth = 3; mg.beginPath(); mg.arc(190 + vx / d * 160, 190 + vy / d * 160, 10, 0, 7); mg.fill(); mg.stroke(); } }
@@ -4534,7 +4616,7 @@ function step(dt) {
   updateConsume(dt); updateOwner(dt); updateSpa(dt); updateFood(dt); updateDealer(dt); updateSites(dt); updatePuffs(dt); puffCheck(me.ch);
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
   if (!net.state.frozen) { updatePeds(dt); for (const n of roomNPCs) n.mixer.update(dt); }
-  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateWald(dt); updateTVStation(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
+  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateWald(dt); updateTVStation(dt); updateTalk(dt); updateRp(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
   if (!!SKINS[mySkin()]?.suit !== !!me.ch.suit && (REAL.m.length + REAL.f.length)) rebuildPlayer();
   player.ch.setLook(mySkin(), frozenMe()); player.ch.setScarf(myScarf && hasScarf()); setAccOn(player.ch, accStr());
   if (coins.length) { const p = me.mode === 'car' ? pc.pos : me.pos; const t2 = performance.now() / 1000;
@@ -4594,6 +4676,7 @@ async function boot() {
   p9Rooms();
   aptRooms();
   tvRooms();
+  jobRoom();
   buildJail();
   buildSea();
   buildFunPark();
@@ -4620,7 +4703,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { talkTo, nearestPed, rpStart, rpStop, get rp() { return rp; }, jobMenu, findInteract, peds, watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
