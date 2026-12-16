@@ -26,12 +26,12 @@ const S = 64, N = 3, RW = 7, SW = 4, CELL = 14, EXT = N * S;
 const CAR_ROT = 0, CHAR_ROT = 0, BLD_ROT = 0;
 
 // graphics quality: low (fast), mid, ultra. Chosen on the start screen or with the ⚙ button.
-const QUAL = { low: { name: 'Niedrig', pr: 1, sh: 1024, post: false, ao: false, photo: false, rain: 1500, pl: 0 }, mid: { name: 'Mittel', pr: 1.25, sh: 2048, post: true, ao: false, photo: true, rain: 4000, pl: 2 }, ultra: { name: 'Ultra', pr: 2, sh: 4096, post: true, ao: true, photo: true, rain: 9000, pl: 4 } };
+const QUAL = { low: { name: 'Niedrig', pr: 1, sh: 0, post: false, ao: false, photo: false, rain: 1200, pl: 0, peds: 16, traffic: 6, cull: 55 }, mid: { name: 'Mittel', pr: 1.25, sh: 2048, post: true, ao: false, photo: true, rain: 4000, pl: 2, peds: 24, traffic: 9, cull: 75 }, ultra: { name: 'Ultra', pr: 2, sh: 4096, post: true, ao: true, photo: true, rain: 9000, pl: 4, peds: 32, traffic: 10, cull: 110 } };
 let qName = 'mid'; try { qName = localStorage.getItem('inc-quality') || 'mid'; } catch (e) { } if (!QUAL[qName]) qName = 'mid';
 const Q = { ...QUAL[qName] }; if (window.claude) Q.photo = false; // the claude.ai copy ships without the photo textures and the sports car
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: !Q.post, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, Q.pr));
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = Q.sh > 0;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.62;
@@ -76,13 +76,15 @@ const outFog = new THREE.Fog(HORIZON, 150, 480); scene.fog = outFog;
 const hemi = new THREE.HemisphereLight(0xdfe9f5, 0x5e5446, .5); scene.add(hemi);
 const SUN_I = 4.2;
 const sun = new THREE.DirectionalLight(0xffe2c0, SUN_I);
-sun.castShadow = true; sun.shadow.mapSize.set(Q.sh, Q.sh);
-Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 80, bottom: -80, near: 1, far: 400 });
+sun.castShadow = Q.sh > 0; sun.shadow.mapSize.set(Q.sh || 512, Q.sh || 512);
+Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 400 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
 const SUN_OFF = SUN_DIR.clone().multiplyScalar(180);
 // interior lights (re-used, so shaders never recompile)
-const iLights = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffffff, 0, 40, 1.4); scene.add(l); return l; });
+const iLights = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffffff, 0, 40, 1.4); l.visible = false; scene.add(l); return l; });
+const outLights = [], statueLights = [];
+function lightsFor(inside) { iLights.forEach(l => l.visible = inside); outLights.forEach(l => l.visible = !inside && Q.pl > 0); if (inside) statueLights.forEach(l => l.visible = false); }
 
 // ---------------------------------------------------------------- textures & materials
 function canvasTex(w, h, draw, rep) {
@@ -984,9 +986,9 @@ function buildStatue() {
   for (let k = 0; k < 9; k++) { const t = k / 8, y = Y + 9.3 - t * 6.2, z = -.2 - t * 1.6 - Math.sin(t * Math.PI) * .6, sz = 1.25 - Math.abs(t - .45) * 1.2; const c = new THREE.Mesh(new THREE.OctahedronGeometry(.45 * sz + .15, 0), crystal); c.position.set(0, y, z); c.scale.set(.45, 1.9, 1); c.rotation.x = -.6 - t * .5; g.add(c); }
   addBoxC('out', S0.x, S0.z, 4.8, 4.8);
   const glow = new THREE.PointLight('#19e3ff', 0, 18, 1.6); glow.position.set(0, Y + 6, -2.5); g.add(glow);
-  const spot = new THREE.SpotLight('#ffe2b0', 0, 30, .5, .5, 1.2); spot.position.set(0, .2, 10); spot.target.position.set(0, Y + 8.5, 0); g.add(spot, spot.target);
+  const spot = new THREE.SpotLight('#ffe2b0', 0, 30, .5, .5, 1.2); spot.position.set(0, .2, 10); spot.target.position.set(0, Y + 8.5, 0); g.add(spot, spot.target); glow.visible = spot.visible = false; statueLights.push(glow, spot);
   let roarT = 0;
-  spinners.push((dt, t) => { if (player.loc !== 'out') return; const near = player.pos.distanceTo(S0) < 140; const night = atmo.lampOn || 0; glow.intensity = near ? night * 30 + 4 : 0; spot.intensity = near ? night * 70 : 0; roarT = Math.max(0, roarT - dt); crystal.emissiveIntensity = 1.2 + Math.sin(t * 2) * .4 + roarT * 6; eyeM.emissiveIntensity = 3 + roarT * 10; });
+  spinners.push((dt, t) => { if (player.loc !== 'out') return; const near = player.pos.distanceTo(S0) < 140 && Q.pl > 0; if (glow.visible !== near) glow.visible = spot.visible = near; const night = atmo.lampOn || 0; glow.intensity = near ? night * 30 + 4 : 0; spot.intensity = near ? night * 70 : 0; roarT = Math.max(0, roarT - dt); crystal.emissiveIntensity = 1.2 + Math.sin(t * 2) * .4 + roarT * 6; eyeM.emissiveIntensity = 3 + roarT * 10; });
   interacts.push({ loc: 'out', pos: S0.clone().add(new V3(0, 0, 0)), r: 7.5, label: 'KAIJU REX bewundern', fn: () => { roarT = 1.5; roar(); toast('🦖 KAIJU REX, Wächter der Insel. Aus Bronze, Gold und Neon-Kristall.', '#19e3ff'); } });
 }
 function roar() {
@@ -1484,8 +1486,8 @@ function shirtTex(base, kind, acc) {
   shirtCache.set(key, t); return t;
 }
 function makeCharacter(shirt, rng = Math.random, gender, suit) {
-  if (REAL.m.length + REAL.f.length) { const ch = makeRealCharacter(shirt, rng, gender, suit); ch.suit = !!suit; return ch; }
-  const pc = makeProcCharacter(shirt, rng, gender); pc.setScarf = () => { }; pc.suit = !!suit; return pc;
+  if (REAL.m.length + REAL.f.length) { const ch = makeRealCharacter(shirt, rng, gender, suit); ch.suit = !!suit; return regChar(ch); }
+  const pc = makeProcCharacter(shirt, rng, gender); pc.setScarf = () => { }; pc.suit = !!suit; return regChar(pc);
 }
 function makeProcCharacter(shirt, rng = Math.random, gender) {
   const P = a => a[Math.floor(rng() * a.length)];
@@ -1818,8 +1820,8 @@ function buildAtmosphere() {
   for (let i = 0; i < n; i++) { const x = (Math.random() - .5) * 60, y = Math.random() * 30, z = (Math.random() - .5) * 60; rainPos.set([x, y, z, x + .05, y - .7, z], i * 6); }
   rainMesh = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: '#b8c6d6', transparent: true, opacity: 0, depthWrite: false })); rainMesh.frustumCulled = false; rainMesh.visible = false; scene.add(rainMesh);
   // a few real lights that jump to the street lamps closest to the camera
-  for (let i = 0; i < Q.pl; i++) { const l = new THREE.PointLight('#ffc98a', 0, 22, 1.6); l.position.set(0, -50, 0); scene.add(l); nearLights.push(l); }
-  headLight = new THREE.SpotLight('#fff4e0', 0, 55, .5, .55, 1.4); headLight.position.set(0, -50, 0); scene.add(headLight, headLight.target);
+  for (let i = 0; i < Q.pl; i++) { const l = new THREE.PointLight('#ffc98a', 0, 22, 1.6); l.position.set(0, -50, 0); scene.add(l); nearLights.push(l); outLights.push(l); }
+  headLight = new THREE.SpotLight('#fff4e0', 0, 55, .5, .55, 1.4); headLight.position.set(0, -50, 0); scene.add(headLight, headLight.target); headLight.visible = Q.pl > 0; outLights.push(headLight);
 }
 function updateRain(dt, out) {
   const r = atmo.rain; rainMesh.visible = out && r > .02; if (!rainMesh.visible) { rainSound(0); return; }
@@ -1884,6 +1886,7 @@ function updateAtmosphere(dt) {
 const lampBroken = () => false;
 function applyLocation(id) {
   player.loc = id;
+  lightsFor(id !== 'out');
   if (id === 'out') { iLights.forEach(l => l.intensity = 0); music.on = false; scene.fog = outFog; applyOutdoor(); return; }
   const r = rooms[id];
   if (shopDoors[id]) player.outsidePos = { pos: shopDoors[id].pos.clone(), yaw: Math.atan2(shopDoors[id].n.x, shopDoors[id].n.z) };
@@ -1922,7 +1925,10 @@ function toggleCar() {
 function inCar(p) { return allCars().some(c => c.pos.distanceTo(p) < 2.2); }
 
 // ---------------------------------------------------------------- multiplayer & admin
-const net = { room: null, user: null, admin: false, myId: null, myPeer: null, remotes: new Map(), names: {}, state: { frozen: false, jail: [], kick: [], event: null, es: 1, skin: null }, jailed: false, kicked: false, sendT: 0, online: 1 };
+let MY_UID = ''; try { MY_UID = localStorage.getItem('inc-uid') || ''; if (!MY_UID) { MY_UID = Math.random().toString(36).slice(2, 12); localStorage.setItem('inc-uid', MY_UID); } } catch (e) { MY_UID = Math.random().toString(36).slice(2, 12); }
+let savedVip = []; try { savedVip = JSON.parse(localStorage.getItem('inc-vip') || '[]').filter(x => typeof x === 'string'); } catch (e) { }
+const vipKeyOf = r => r?.pres?.s?.u ? 'u:' + String(r.pres.s.u).slice(0, 16) : (r.by || r.peer);
+const net = { room: null, user: null, admin: false, myId: null, myPeer: null, remotes: new Map(), names: {}, state: { frozen: false, jail: [], kick: [], event: null, es: 1, skin: null, vip: [] }, jailed: false, kicked: false, sendT: 0, online: 1 };
 const frozenMe = () => net.state.frozen && !net.admin;
 let ownSkin = 'normal'; try { const v = localStorage.getItem('inc-skin'); if (SKINS[v]) ownSkin = v; } catch (e) { }
 const mySkin = () => { const k = (net.admin ? ownSkin : net.state.skin) || ownSkin; return hasSkin(k) || (k === net.state.skin && !net.admin) ? k : 'normal'; };
@@ -2019,7 +2025,7 @@ async function initPeerNet() {
   let opened = false;
   peer.on('open', () => {
     if (opened) return; opened = true;
-    if (owner) { const room = peerRoom(peer, true, MAIN_ID); wireRoom(room); if (!net.adminTimer) net.adminTimer = setInterval(broadcastState, 3000); toast('Deine Welt läuft. Deine Freunde öffnen einfach denselben Link.', '#ffb347'); }
+    if (owner) { net.state.vip = [...savedVip]; const room = peerRoom(peer, true, MAIN_ID); wireRoom(room); if (!net.adminTimer) net.adminTimer = setInterval(broadcastState, 3000); toast('Deine Welt läuft. Deine Freunde öffnen einfach denselben Link.', '#ffb347'); }
     else { join(); setInterval(() => { if (!net.kicked && peer.open && (!net.room || !net.connected)) join(); }, 15000); }
     updateNetUI();
   });
@@ -2045,7 +2051,8 @@ function peerRoom(peer, isHost, hostId) {
       conn.on('open', () => { L.conns.set(conn.peer, conn); L.peers.set(conn.peer, {}); conn.send({ t: 'hello', peers: [[L.me, L.mine], ...[...L.peers].filter(([id]) => id !== conn.peer)] }); bcast({ t: 'join', id: conn.peer }, conn.peer); fire([P(conn.peer)]); });
       conn.on('data', m => { if (okObj(m) && m.t === 'pres' && okObj(m.p) && typeof m.p.nick === 'string' && L.banned.has(m.p.nick)) { conn.send({ t: 'ev', topic: 'admin.state', data: { kick: [conn.peer] }, from: L.me }); setTimeout(() => conn.close(), 800); return; }
         if (okObj(m) && m.t === 'chat' && typeof m.x === 'string') { const now = Date.now(); if (now - (L.chatT[conn.peer] || 0) < 700) return; L.chatT[conn.peer] = now; const pr = L.peers.get(conn.peer) || {}; const msg = { t: 'chatm', id: conn.peer, n: String(pr.nick || 'Spieler').slice(0, 24), x: m.x.slice(0, 200) }; bcast(msg, conn.peer); deliver('chat', msg, conn.peer); return; }
-        if (okObj(m) && m.t === 'fx' && okObj(m.d)) { const now = Date.now(); if (now - (L.fxT[conn.peer] || 0) < 300) return; L.fxT[conn.peer] = now; if (m.d.k === 'dance' && !L.admins.has(conn.peer) && !(net.state.vip || []).includes(conn.peer)) return; const pr = L.peers.get(conn.peer) || {}; const d = { ...m.d, n: String(pr.nick || 'Spieler').slice(0, 24) }; if (JSON.stringify(d).length > 600) return; bcast({ t: 'fxm', d }, conn.peer); deliver('fx', d, conn.peer); return; }
+        if (okObj(m) && m.t === 'fx' && okObj(m.d)) { const now = Date.now(); if (now - (L.fxT[conn.peer] || 0) < 300) return; L.fxT[conn.peer] = now; if (m.d.k === 'dance' && !L.admins.has(conn.peer) && !(net.state.vip || []).includes('u:' + String(L.peers.get(conn.peer)?.s?.u || '').slice(0, 16))) return; const pr = L.peers.get(conn.peer) || {}; const d = { ...m.d, n: String(pr.nick || 'Spieler').slice(0, 24) }; if (JSON.stringify(d).length > 600) return; bcast({ t: 'fxm', d }, conn.peer); deliver('fx', d, conn.peer); return; }
+        if (okObj(m) && m.t === 'vipbuy') { const u = L.peers.get(conn.peer)?.s?.u; if (typeof u === 'string' && u) { const key = 'u:' + u.slice(0, 16), v = net.state.vip ||= []; if (!v.includes(key)) { v.push(key); broadcastState(); renderAdmin(); toast(`⭐ ${String(L.peers.get(conn.peer)?.nick || 'Ein Spieler').slice(0, 24)} hat sich VIP gekauft (10.000 €)`, '#ffd23f'); } } return; }
         if (okObj(m) && m.t === 'auth') { const ok = !!net.hostCode && m.code === net.hostCode; if (ok) { L.admins.add(conn.peer); L.granted.delete(conn.peer); } conn.send({ t: ok ? 'authok' : 'authno' }); return; }
         if (okObj(m) && L.admins.has(conn.peer)) {
           if (m.t === 'emit' && typeof m.topic === 'string' && m.topic.startsWith('admin.')) { if (m.topic === 'admin.state' && okObj(m.data)) m.data = { ...m.data, kick: net.state.kick }; // code-admins cannot kick
@@ -2085,6 +2092,7 @@ function peerRoom(peer, isHost, hostId) {
     kick(id) { if (!isHost) { if (L.isAdmin && L.host?.open) L.host.send({ t: 'kick', id }); return; } const pr = L.peers.get(id); if (pr && typeof pr.nick === 'string') L.banned.add(pr.nick); const c = L.conns.get(id); if (c) setTimeout(() => c.close(), 1500); },
     revokeAdmins() { for (const id of [...L.admins]) if (!L.granted.has(id)) { const c = L.conns.get(id); if (c?.open) c.send({ t: 'revoke' }); L.admins.delete(id); } },
     chat(x) { x = String(x).slice(0, 200); if (isHost) bcast({ t: 'chatm', id: L.me, n: String(net.nick || 'Chef').slice(0, 24), x }); else if (L.host?.open) L.host.send({ t: 'chat', x }); else return false; return true; },
+    vipBuy() { if (isHost || !L.host?.open) return false; L.host.send({ t: 'vipbuy' }); return true; },
     fx(d) { if (isHost) bcast({ t: 'fxm', d: { ...d, n: String(net.nick || 'Chef').slice(0, 24) } }); else if (L.host?.open) L.host.send({ t: 'fx', d }); },
     grant(id) { const c = L.conns.get(id); if (!isHost || !c?.open) return false; L.admins.add(id); L.granted.add(id); c.send({ t: 'grant' }); return true; },
     take(id) { const c = L.conns.get(id); L.admins.delete(id); L.granted.delete(id); if (c?.open) c.send({ t: 'revoke' }); },
@@ -2195,13 +2203,13 @@ function updateNet(dt) {
   net.sendT += dt; if (!net.room || net.kicked || net.sendT < .08) return; net.sendT = 0;
   const pc = cars[playerCarIdx], me = player; const r2 = v => Math.round(v * 100) / 100;
   const pos = me.mode === 'car' ? pc.pos : me.pos;
-  net.room.presence({ s: { p: [r2(pos.x), r2(me.mode === 'car' ? pc.y : me.y), r2(pos.z)], yaw: r2(me.mode === 'car' ? pc.heading : me.yaw), m: me.mode, l: me.loc, a: me.ch.anim, ts: r2(me.ch.ts || 1), c: [r2(pc.pos.x), r2(pc.y), r2(pc.pos.z), r2(pc.heading), r2(pc.steer)], col: pc.color, pk: !!pc.pickup, sk: mySkin(), ice: frozenMe(), gd: myGender, sc: myScarf && hasScarf() ? 1 : 0 }, nick: net.peerMode ? net.nick : undefined }).then(() => { net.sent = (net.sent || 0) + 1; if (net.presErr) { net.presErr = ''; updateNetUI(); } }).catch(e => { if (net.presErr !== e.code) { net.presErr = e.code || 'Fehler'; updateNetUI(); } });
+  net.room.presence({ s: { p: [r2(pos.x), r2(me.mode === 'car' ? pc.y : me.y), r2(pos.z)], yaw: r2(me.mode === 'car' ? pc.heading : me.yaw), m: me.mode, l: me.loc, a: me.ch.anim, ts: r2(me.ch.ts || 1), c: [r2(pc.pos.x), r2(pc.y), r2(pc.pos.z), r2(pc.heading), r2(pc.steer)], col: pc.color, pk: !!pc.pickup, sk: mySkin(), ice: frozenMe(), gd: myGender, sc: myScarf && hasScarf() ? 1 : 0, u: MY_UID }, nick: net.peerMode ? net.nick : undefined }).then(() => { net.sent = (net.sent || 0) + 1; if (net.presErr) { net.presErr = ''; updateNetUI(); } }).catch(e => { if (net.presErr !== e.code) { net.presErr = e.code || 'Fehler'; updateNetUI(); } });
 }
 function applyAdminState(d) {
   if (!d || typeof d !== 'object') return;
   const st = { auto: !!d.auto, event: ['gold', 'neon', 'winter'].includes(d.event) ? d.event : null, es: Number.isFinite(+d.es) ? +d.es : 1, skin: SKINS[d.skin] ? d.skin : null, frozen: !!d.frozen, jail: Array.isArray(d.jail) ? d.jail.filter(x => typeof x === 'string') : [], kick: Array.isArray(d.kick) ? d.kick.filter(x => typeof x === 'string') : [], vip: Array.isArray(d.vip) ? d.vip.filter(x => typeof x === 'string').slice(0, 100) : [], tod: ['morning', 'day', 'sunset', 'night'].includes(d.tod) ? d.tod : null, weather: ['rain', 'clear'].includes(d.weather) ? d.weather : null };
   const wasVip = isVip(), wasFrozen = net.state.frozen, oldSkin = net.state.skin; net.state = st; setEvent(st.event, st.es);
-  if (isVip() !== wasVip) { if (isVip()) toast('⭐ Du bist jetzt VIP! Du hast die Tanzbombe: mit R auswählen, mit X werfen.', '#ffd23f'); else { toast('Dein VIP wurde weggenommen.', '#ff6b6b'); if (!net.admin) { player.fly = false; player.vy = 0; if (player.loc === 'vip') { applyLocation('out'); player.pos.copy(shopDoors.bank.pos); } } } updateThrowHud(); renderPhone(); }
+  if (isVip() !== wasVip) { if (isVip()) { if (net.vipPending) { net.vipPending = false; stats.cash -= 10000; toast('⭐ VIP gekauft für 10.000 €! Handy (N) öffnen: Fliegen, VIP-Lounge und Tanzbombe.', '#ffd23f'); } else toast('⭐ Du bist jetzt VIP! Du hast die Tanzbombe: mit R auswählen, mit X werfen.', '#ffd23f'); } else { toast('Dein VIP wurde weggenommen.', '#ff6b6b'); if (!net.admin) { player.fly = false; player.vy = 0; if (player.loc === 'vip') { applyLocation('out'); player.pos.copy(shopDoors.bank.pos); } } } updateThrowHud(); renderPhone(); }
   if (!net.admin && st.skin !== oldSkin) toast(st.skin ? `Der Chef hat allen den Skin „${SKIN_NAMES[st.skin]}“ gegeben` : 'Ihr könnt eure Skins wieder selbst wählen');
   if (!net.admin && st.frozen !== wasFrozen) toast(st.frozen ? 'Der Chef hat alle eingefroren!' : 'Ihr seid wieder aufgetaut.', '#8ecae6');
   if (net.coAdmin && st.kick.some(isMe) && !net.kicked) { kickMe(); return; }
@@ -2211,7 +2219,7 @@ function applyAdminState(d) {
   if (st.kick.some(isMe) && !net.kicked) kickMe();
   updateNetUI();
 }
-function broadcastState() { if (net.room && net.admin) net.room.emit('admin.state', { ...net.state, e: Date.now() }).catch(() => { }); }
+function broadcastState() { if (net.admin && !net.coAdmin) try { localStorage.setItem('inc-vip', JSON.stringify(net.state.vip || [])); } catch (e) { } if (net.room && net.admin) net.room.emit('admin.state', { ...net.state, e: Date.now() }).catch(() => { }); }
 function leaveCar() { const me = player; if (me.mode !== 'car') return; const c = cars[playerCarIdx]; c.vel.set(0, 0, 0); me.mode = 'foot'; me.pos.copy(c.pos).add(new V3(Math.cos(c.heading) * 2.4, 0, -Math.sin(c.heading) * 2.4)); me.yaw = c.heading; me.ch.root.visible = true; }
 function sendToJail() {
   net.jailed = true; action = null; closeMenu(); leaveCar(); player.fly = false;
@@ -2298,6 +2306,7 @@ function renderPhone() {
   $('phClock').textContent = (atmo.clock || '').replace(/^\S+\s/, '');
   const va = vipOrAdmin();
   $('phVipBox').style.display = va ? '' : 'none';
+  $('phBuyVip').style.display = va ? 'none' : '';
   document.querySelector('[data-ptp="vip"]').style.display = va && rooms.vip ? '' : 'none';
   document.querySelector('[data-ptp="parkour"]').style.display = TP_SPOTS.parkour ? '' : 'none';
   $('phFly').innerHTML = `🕊️<b>${player.fly ? 'Fliegen aus' : 'Fliegen an'}</b>`;
@@ -2310,6 +2319,12 @@ function phoneTp(k) {
 }
 document.querySelectorAll('[data-ptp]').forEach(b => b.onclick = () => phoneTp(b.dataset.ptp));
 $('phoneBtn').onclick = () => togglePhone(); $('phClose').onclick = () => togglePhone(false);
+$('phVipBuy').onclick = () => {
+  if (vipOrAdmin()) return renderPhone();
+  if (stats.cash < 10000) return toast(`Dir fehlen noch ${fmt(10000 - stats.cash)} Bargeld für VIP. Geld von der Bank abheben?`, '#ff6b6b');
+  if (!net.room?.vipBuy?.()) return toast('Der Chef muss online sein, damit du VIP kaufen kannst.', '#ffb347');
+  net.vipPending = true; toast('⭐ Kauf wird beim Chef bestätigt …', '#ffd23f'); setTimeout(() => { if (net.vipPending) { net.vipPending = false; toast('Keine Antwort vom Chef. Später nochmal versuchen, es wurde nichts abgebucht.', '#ffb347'); } }, 8000);
+};
 $('phFly').onclick = () => { toggleFly(); renderPhone(); };
 $('phDance').onclick = () => { if (!canDance()) return; const i = THROW.findIndex(t => t.k === 'dance'); if (i >= 0) { throwIdx = i; updateThrowHud(); } togglePhone(false); toast('💣 Tanzbombe bereit: mit X werfen.', '#ffd23f'); };
 $('phBack').onclick = () => { $('phHome').style.display = ''; $('phPaperView').style.display = 'none'; };
@@ -2369,7 +2384,7 @@ function renderAdmin() {
   $('aStatus').textContent = net.peerMode ? (net.remotes.size ? `${net.remotes.size} Mitspieler online` : 'Schick den Einladungslink an deine Freunde.') : !net.room ? 'Mehrspieler nicht verbunden: Mitspieler müssen eingeladen und bei Claude angemeldet sein.' : net.remotes.size ? `${net.remotes.size} Mitspieler online` : 'Noch keine Mitspieler online.';
   const locName = l => ({ out: 'Straße', gym: 'Gym', disco: 'Disco', kiosk: 'Kiosk', bank: 'Bank', tanke: 'Tanke', jail: 'Bannraum' })[l] || '?';
   // rebuild the player rows only when something visible changed, so clicks are never lost
-  const sig = [...net.remotes.values()].map(r => [r.by || r.peer, r.name, r.pres.s?.l, r.pres.s?.m, net.state.jail.includes(r.by || r.peer), (net.state.vip || []).includes(r.by || r.peer), net.room?.isAdminPeer?.(r.peer)].join('|')).join(';');
+  const sig = [...net.remotes.values()].map(r => [r.by || r.peer, r.name, r.pres.s?.l, r.pres.s?.m, net.state.jail.includes(r.by || r.peer), (net.state.vip || []).includes(vipKeyOf(r)), net.room?.isAdminPeer?.(r.peer)].join('|')).join(';');
   if (sig === adminSig) return; adminSig = sig; el.textContent = '';
   for (const r of net.remotes.values()) {
     const k = r.by || r.peer; const row = document.createElement('div'); row.className = 'arow';
@@ -2377,7 +2392,7 @@ function renderAdmin() {
     const mk = (t, fn, cls) => { const bt = document.createElement('button'); bt.textContent = t; if (cls) bt.className = cls; bt.onclick = fn; return bt; };
     const mon = document.createElement('div'); mon.className = 'amon'; const sl = document.createElement('input'); sl.type = 'range'; sl.min = 0; sl.max = 1000; sl.value = 400; sl.className = 'aslide'; const mv = document.createElement('b'); const upd = () => mv.textContent = fmt(slideMoney(+sl.value)); sl.oninput = upd; upd();
     mon.append(sl, mv, mk('Geben', () => adminMoney(k, slideMoney(+sl.value))));
-    row.append(nm, mon, mk('Zu mir', () => adminTp(k)), mk((net.state.vip || []).includes(k) ? 'VIP weg' : 'VIP geben', () => adminVip(k)), mk(net.state.jail.includes(k) ? 'Freilassen' : 'Bannraum', () => adminJail(k)), ...(net.coAdmin ? [] : [mk('Kicken', () => adminKick(k), 'warn')]), ...(!net.coAdmin && net.room?.grant ? [mk(net.room.isAdminPeer(r.peer) ? 'Admin weg' : 'Admin geben', () => adminGrant(r.peer))] : []));
+    row.append(nm, mon, mk('Zu mir', () => adminTp(k)), mk((net.state.vip || []).includes(vipKeyOf(r)) ? 'VIP weg' : 'VIP geben', () => adminVip(vipKeyOf(r))), mk(net.state.jail.includes(k) ? 'Freilassen' : 'Bannraum', () => adminJail(k)), ...(net.coAdmin ? [] : [mk('Kicken', () => adminKick(k), 'warn')]), ...(!net.coAdmin && net.room?.grant ? [mk(net.room.isAdminPeer(r.peer) ? 'Admin weg' : 'Admin geben', () => adminGrant(r.peer))] : []));
     el.append(row);
   }
 }
@@ -2472,7 +2487,7 @@ setInterval(() => { hookVoice(); if (voice.stream) voiceCallAll(); }, 2000);
 // ---------------------------------------------------------------- throwing: snowballs, chips and the dance bomb (admins + VIPs)
 const THROW = [{ k: 'snow', name: 'Schneeball', ico: '❄️' }, { k: 'chips', name: 'Chips', ico: '🍟' }, { k: 'dance', name: 'Tanzbombe', ico: '💣' }];
 let throwIdx = 0, throwCd = 0, danceCd = 0; const projs = [], parts = [], seenFx = new Set();
-const isVip = () => (net.state.vip || []).some(isMe);
+const isVip = () => (net.state.vip || []).some(k => k === 'u:' + MY_UID || isMe(k));
 const canDance = () => net.admin || isVip();
 const projMats = { snow: mat('#f4f8ff', { roughness: .9 }), chips: mat('#e8352b', { roughness: .4, metalness: .3 }), dance: mat('#1a1030', { roughness: .3, metalness: .5 }) };
 const partGeo = new THREE.BoxGeometry(.07, .07, .02), partMats = {};
@@ -2575,6 +2590,7 @@ addEventListener('keydown', e => {
   if (k === 'v') toggleMic();
   if (k === 'x') throwNow();
   if (k === 'r') cycleThrow();
+  if (k === 'o') { perf.show = !perf.show; try { localStorage.setItem('inc-fps', perf.show ? '1' : '0'); } catch (e) { } }
   if (k === 'm') { audio.muted = !audio.muted; toast(audio.muted ? 'Ton aus' : 'Ton an'); }
   if (k === 'h') $('help').style.display = $('help').style.display === 'none' ? 'block' : 'none';
   if (k === 'c') camFar = !camFar;
@@ -2770,7 +2786,7 @@ function spawnTraffic(n) {
   for (let k = 0; k < n; k++) {
     const a = Math.floor(rnd() * 7) - 3, b = Math.floor(rnd() * 7) - 3; const ki = k % 4;
     const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => Math.abs(a + dx) <= N && Math.abs(b + dz) <= N); const [dx, dz] = pick(dirs);
-    const c = makeCar(k % 3 === 0 ? 'sports' : keys2[ki], pick(cols), 0, 0, 0); c.traffic = { from: [a, b], to: [a + dx, b + dz], speed: 0, wait: 0, max: 9 + rnd() * 4 };
+    const c = makeCar(keys2[ki], pick(cols), 0, 0, 0); c.traffic = { from: [a, b], to: [a + dx, b + dz], speed: 0, wait: 0, max: 9 + rnd() * 4 };
     planLeg(c.traffic); c.traffic.u = rnd() * c.traffic.len * .8; traffic.push(c);
   }
 }
@@ -2892,7 +2908,7 @@ function updateCamera(dt) {
   if (player.mode === 'car') {
     const c = cars[playerCarIdx]; const velYaw = c.vel.length() > 3 ? Math.atan2(c.vel.x, c.vel.z) : c.heading;
     const dirYaw = c.lastVF < -1 ? c.heading : c.heading + angDiff(c.heading, velYaw) * .5;
-    camYaw += angDiff(camYaw, dirYaw) * Math.min(1, dt * 3.2);
+    camYaw += angDiff(camYaw, dirYaw) * Math.min(1, dt * 4.5);
     dist = camFar ? 15 : 9.5; height = camFar ? 6.5 : 3.8;
     target = c.pos.clone().setY(c.y); look = target.clone().add(new V3(Math.sin(c.heading) * 3, 1.4, Math.cos(c.heading) * 3));
     camera.fov = damp(camera.fov, 62 + Math.min(18, c.vel.length() * .45), 3, dt);
@@ -3035,10 +3051,58 @@ function updateHUD() {
 
 // ---------------------------------------------------------------- main loop
 const clock = new THREE.Clock(); let interestT = 0, energyT = 0;
+
+// ---------------------------------------------------------------- performance: character culling, shadow diet, fps meter, auto quality
+const allChars = new Set();
+function regChar(ch) { ch.cullKids = [...ch.root.children]; allChars.add(ch); return ch; }
+const _frus = new THREE.Frustum(), _pm2 = new THREE.Matrix4(), _cs = new THREE.Sphere();
+function cullChars() {
+  camera.updateMatrixWorld(); _pm2.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _frus.setFromProjectionMatrix(_pm2);
+  const cam = camera.position, far2 = Q.cull * Q.cull;
+  for (const ch of allChars) {
+    const r = ch.root; if (!r.parent) { allChars.delete(ch); continue; }
+    if (ch.player) { for (const k of ch.cullKids) k.visible = true; ch.culled = false; continue; }
+    r.getWorldPosition(_cs.center); _cs.center.y += .9; _cs.radius = 1.4;
+    const show = _cs.center.distanceToSquared(cam) < far2 && _frus.intersectsSphere(_cs);
+    if (show === !ch.culled) continue; ch.culled = !show; for (const k of ch.cullKids) k.visible = show;
+  }
+}
+function optimizeScene() { // tiny props don't need to cast shadows: fewer draw calls in the shadow pass
+  const sp = new THREE.Sphere();
+  scene.traverse(o => { if (!o.isMesh || o.isSkinnedMesh || !o.castShadow) return; if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); sp.copy(o.geometry.boundingSphere); const sc = o.getWorldScale(_t).x; if (sp.radius * sc < 1.2) o.castShadow = false; });
+  scene.traverse(o => { if (o.isMesh && !o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); });
+}
+const perf = { acc: 0, n: 0, fps: 60, low: 0, high: 0, level: 0, show: (() => { try { return localStorage.getItem('inc-fps') !== '0'; } catch (e) { return true; } })() };
+function fpsTick(dt) {
+  perf.acc += dt; perf.n++; if (perf.acc < .5) return;
+  perf.fps = perf.n / perf.acc; perf.acc = 0; perf.n = 0;
+  const el = $('fps'); if (el) { el.style.display = perf.show && started ? 'block' : 'none'; el.textContent = `${Math.round(perf.fps)} FPS`; el.style.color = perf.fps >= 50 ? '#7dffb0' : perf.fps >= 30 ? '#ffd23f' : '#ff6b6b'; }
+  if (!started || document.hidden) return;
+  const want = qName === 'ultra' ? 50 : 35;
+  if (perf.fps < want) { perf.low += .5; perf.high = 0; } else if (perf.fps > want + 15) { perf.high += .5; perf.low = 0; } else { perf.low = perf.high = 0; }
+  if (perf.low >= 4 && perf.level < 3) { perf.level++; perf.low = 0; applyPerfLevel(true); }
+  else if (perf.high >= 12 && perf.level > 0) { perf.level--; perf.high = 0; applyPerfLevel(false); }
+}
+function applyPerfLevel(down) { // 0 = full quality … 3 = lightest the current setting allows
+  const pr = Math.min(devicePixelRatio, Q.pr) * [1, .8, .67, .55][perf.level];
+  renderer.setPixelRatio(Math.max(.5, pr)); resize();
+  if (gtao) gtao.enabled = perf.level === 0;
+  if (down && perf.level === 1) toast('Grafik automatisch angepasst, damit es flüssig bleibt', '#19e3c6');
+}
+function gpuHint() {
+  try {
+    const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); const name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    perf.gpu = name;
+    const soft = /swiftshader|basic render|llvmpipe|software/i.test(name), igpu = /intel|uhd|iris|radeon\(tm\) graphics|radeon graphics|vega \d+ graphics/i.test(name) && !/arc a\d/i.test(name);
+    if (soft) toast('⚠️ Dein Browser zeichnet ohne Grafikkarte (Hardwarebeschleunigung aus). In den Browser-Einstellungen „Grafikbeschleunigung verwenden“ einschalten und neu starten.', '#ff6b6b');
+    else if (igpu && /Windows/.test(navigator.userAgent)) toast('💡 Dein Browser nutzt den Onboard-Grafikchip. Hast du eine Gaming-Grafikkarte? Windows-Einstellungen › System › Anzeige › Grafik › Browser auf „Hohe Leistung“.', '#ffd23f');
+  } catch (e) { }
+}
 function frame() {
-  const dt = Math.min(clock.getDelta(), 1 / 30);
+  let left = Math.min(clock.getDelta(), .1); const dt = left; fpsTick(dt);
   pollPad();
-  if (started) step(dt);
+  if (started) { let n = 0; while (left > 1e-4 && n++ < 3) { const h = Math.min(left, 1 / 30); step(h); left -= h; } }
+  cullChars();
   if (composer) { grade.uniforms.uTime.value = performance.now() % 1000; composer.render(); } else renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
@@ -3126,8 +3190,9 @@ async function boot() {
   makeCar('car_purple', '#1e3a8a', S + 8 + 3.5, S + 30, 0).fuel = 50;
   makeCar('car_green', '#e9e9e9', -2 * S + 3.5, -S + 20, Math.PI).fuel = 30;
   { const pk = makeCar('pickup', '#101318', 700, 26, -Math.PI / 2); pk.pickup = true; pk.fuel = 60; }
-  spawnTraffic(10);
-  spawnPeds(REAL.m.length ? 32 : 46);
+  spawnTraffic(Q.traffic);
+  spawnPeds(Q.peds);
+  optimizeScene();
   player.ch = makeCharacter(null, Math.random, myGender); player.ch.player = true; player.ch.root.visible = false; player.ch.play('idle');
   player.pos.copy(cars[0].pos); camYaw = cars[0].heading;
   player.outsidePos = { pos: shopDoors.bank.pos.clone(), yaw: 0 };
@@ -3135,11 +3200,11 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { cullChars, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
-  started = true; $('start').style.display = 'none'; $('hud').style.display = 'block';
+  started = true; $('start').style.display = 'none'; $('hud').style.display = 'block'; if (!perf.hinted) { perf.hinted = true; setTimeout(gpuHint, 2500); }
   initAudio(); clock.getDelta(); updateNetUI();
   toast("Willkommen in iron´s neon city! Fahr los mit W, drifte mit der Leertaste.");
   initNet();

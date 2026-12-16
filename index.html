@@ -85,6 +85,7 @@ canvas#c{touch-action:none}
 #adminBtn{position:absolute;left:50%;top:12px;transform:translateX(-50%);pointer-events:auto;font:15px "Russo One";background:#ffb347;color:#1a1030;border:0;border-radius:22px;padding:10px 18px;min-height:44px;cursor:pointer}
 @media(max-width:1350px){#adminBtn{top:64px}}
 #frozen{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);font:28px "Russo One";color:#8ecae6;border:2px solid #8ecae6}
+#fps{position:absolute;left:12px;top:178px;font:700 13px "Russo One",monospace;background:rgba(10,8,20,.6);padding:3px 8px;border-radius:8px;pointer-events:none}
 #pkHud{position:absolute;left:50%;top:118px;transform:translateX(-50%);font:600 16px "Barlow Semi Condensed";text-align:center;line-height:1.5;padding:8px 16px;border:2px solid #7dffb0}
 #pkHud b{font:16px "Russo One";color:#7dffb0}
 #elev{position:fixed;inset:0;z-index:40;place-items:center;background:radial-gradient(circle,#2a2433,#08070c);transition:opacity .4s;pointer-events:auto}
@@ -104,6 +105,7 @@ canvas#c{touch-action:none}
 #phone .ph-grid button:hover,#phone .ph-grid button:focus-visible{background:#ff3d8b;outline:none}
 #phone .ph-grid button.ph-vip{background:rgba(255,210,63,.18)}
 #phone .ph-note{font-size:12px;opacity:.7;margin:8px 0 0}
+#phone .ph-buy{width:100%;border:0;border-radius:16px;background:linear-gradient(90deg,#d4a017,#ffd23f);color:#1a1030;font:700 16px "Russo One";padding:12px;cursor:pointer}
 #phBack{background:none;border:0;color:#19e3c6;font:600 15px "Barlow Semi Condensed";cursor:pointer;padding:4px 0}
 #paper{background:#f3eee2;color:#1d1a16;border-radius:10px;padding:12px 14px;margin-top:6px;font-family:Georgia,serif}
 #paper .pp-mast{font:700 26px Georgia,serif;text-align:center;border-bottom:3px double #1d1a16;padding-bottom:4px;letter-spacing:.02em}
@@ -196,6 +198,7 @@ body.aiming canvas#c{cursor:crosshair}
   <div id="frost"></div>
   <div id="splat"></div>
   <div id="throwHud" class="panel"></div>
+  <div id="fps" title="Bilder pro Sekunde (Taste O)" style="display:none"></div>
   <div id="pkHud" class="panel" style="display:none"></div>
   <div id="frozen" class="panel" style="display:none">Eingefroren vom Chef</div>
   <div id="evbanner" class="panel" style="display:none"></div>
@@ -208,6 +211,7 @@ body.aiming canvas#c{cursor:crosshair}
       <div class="ph-grid"><button data-ptp="city">🏙️<b>Stadt</b></button><button data-ptp="beach">🌊<b>Promenade</b></button><button data-ptp="island">🏝️<b>Insel</b></button><button data-ptp="park">🎢<b>Freizeitpark</b></button><button data-ptp="parkour" class="ph-park">🏃<b>Parcours</b></button><button data-ptp="vip" class="ph-vip">⭐<b>VIP-Lounge</b></button></div>
       <div class="ph-sec">📰 Apps</div>
       <div class="ph-grid"><button id="phPaper">📰<b>Zeitung</b></button></div>
+      <div id="phBuyVip" style="display:none"><div class="ph-sec vip">⭐ VIP werden</div><button id="phVipBuy" class="ph-buy">⭐ VIP kaufen · 10.000 €</button><p class="ph-note">VIP heißt: Fliegen, VIP-Lounge mit Arcade-Automaten und Tanzbombe. Der Chef muss dafür online sein.</p></div>
       <div id="phVipBox"><div class="ph-sec vip">⭐ VIP-Panel</div><div class="ph-grid"><button id="phFly">🕊️<b>Fliegen an</b></button><button id="phDance">💃<b>Tanzbombe</b></button></div><p class="ph-note">Fliegen: Leertaste hoch, Q runter, Shift schnell. Taste G schaltet um.</p></div>
     </div>
     <div id="phPaperView" style="display:none"><button id="phBack">‹ Zurück</button><div id="paper"></div></div>
