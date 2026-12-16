@@ -9,6 +9,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------------------------------------------------------------- basics
 const $ = id => document.getElementById(id);
@@ -388,7 +389,7 @@ const interacts = []; // {loc, pos, r, label, fn, car?}
 const shopDoors = {};
 
 // ---------------------------------------------------------------- world build
-const world = new THREE.Group(); scene.add(world);
+const world = new THREE.Group(); world.name = 'world'; scene.add(world);
 function buildWorld() {
   const grass = new THREE.Mesh(new THREE.PlaneGeometry(1200 + SHORE, 2400), Q.photo ? groundPhoto('leafy_grass', (1200 + SHORE) / 5, 2400 / 5) : new THREE.MeshStandardMaterial({ map: grassTex, bumpMap: grassTex, bumpScale: 2, roughness: 1 }));
   grass.rotation.x = -Math.PI / 2; grass.position.set((SHORE - 1200) / 2, -0.12, 0); regGround(grass.material, snowTex); grass.receiveShadow = true; world.add(grass);
@@ -590,7 +591,7 @@ function buildNeon() {
   const n = neonSpots.length * 4; neonMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, .14, .14), new THREE.MeshBasicMaterial({ color: '#fff' }), n);
   const o = new THREE.Object3D(); let k = 0; const c = new THREE.Color();
   for (const [x, y, z, w] of neonSpots) { const col = pick(cols); for (const [dx, dz, ry] of [[0, w / 2, 0], [0, -w / 2, 0], [w / 2, 0, Math.PI / 2], [-w / 2, 0, Math.PI / 2]]) { o.position.set(x + dx, y, z + dz); o.rotation.set(0, ry, 0); o.scale.set(w, 1, 1); o.updateMatrix(); neonMesh.setMatrixAt(k, o.matrix); neonMesh.setColorAt(k++, c.set(col).multiplyScalar(2.2)); } }
-  neonMesh.visible = false; world.add(neonMesh);
+  neonMesh.visible = false; neonMesh.userData.dyn = true; world.add(neonMesh);
 }
 const lampHeads = [];
 const LAMP_MAT = new THREE.MeshStandardMaterial({ color: '#fff6d8', emissive: '#ffe7a8', emissiveIntensity: .6 });
@@ -832,7 +833,7 @@ function updateTV() {
   if (tv.on && here && TV_SHOWS[si].kind === 'dj' && t - tv.shout > 35 && window.speechSynthesis && !audio.muted) { tv.shout = t; const u = new SpeechSynthesisUtterance(pick(['Hey Neon City! Hände in die Luft!', 'Hier ist ' + TV_SHOWS[si].name + ', live und rund um die Uhr!', 'Lauter! Ich will euch hören!', 'Der nächste Drop kommt jetzt!'])); u.lang = 'de-DE'; u.pitch = 1.3; u.rate = 1.05; u.volume = .8; speechSynthesis.speak(u); }
 }
 function buildSea() {
-  const sea = new THREE.Group(); scene.add(sea);
+  const sea = new THREE.Group(); sea.name = 'sea'; scene.add(sea);
   // road from the city edge to the shore
   const rl = SHORE - (EXT + RW); const road = new THREE.Mesh(new THREE.PlaneGeometry(rl, 2 * RW), Q.photo ? groundPhoto('asphalt_pit_lane', rl / 4.5, 2 * RW / 4.5) : new THREE.MeshStandardMaterial({ map: asphaltTex.clone(), roughness: .92 })); wetMats.push(road.material);
   if (!Q.photo) { road.material.map.repeat.set(rl / 14, 1); road.material.map.needsUpdate = true; } road.rotation.x = -Math.PI / 2; road.position.set(EXT + RW + rl / 2, .004, 0); road.receiveShadow = true; sea.add(road); regGround(road.material, slushTex);
@@ -931,7 +932,7 @@ function updateSea(dt) {
 
 // ---------------------------------------------------------------- KAIJU REX: original giant monster-lizard statue in the villa front yard
 function buildStatue() {
-  const S0 = new V3(VILLA.x - 36, 0, -17), g = new THREE.Group(); g.position.copy(S0); g.rotation.y = -Math.PI * .4; scene.add(g);
+  const S0 = new V3(VILLA.x - 36, 0, -17), g = new THREE.Group(); g.name = 'statue'; g.position.copy(S0); g.rotation.y = -Math.PI * .4; scene.add(g);
   const bronze = new THREE.MeshPhysicalMaterial({ color: '#4a6b58', metalness: .75, roughness: .42, clearcoat: .4, clearcoatRoughness: .5 });
   const belly = new THREE.MeshPhysicalMaterial({ color: '#8a7a4a', metalness: .85, roughness: .35 });
   const gold = mat('#e0b23c', { metalness: 1, roughness: .22 }), marble = new THREE.MeshPhysicalMaterial({ color: '#efece6', roughness: .25, clearcoat: .5 });
@@ -1287,7 +1288,7 @@ function stringLights(a, b, n, parent) { const cols = ['#ff3d8b', '#ffd166', '#1
 function signBoard(text, sub, x, y, z, rotY, parent, bg = '#1a1030', fg = '#ffd166') { const m = new THREE.MeshStandardMaterial({ map: signTex(text, sub, bg, fg, true), emissive: '#fff', emissiveIntensity: .3 }); m.emissiveMap = m.map; const s = new THREE.Mesh(new THREE.PlaneGeometry(8, 2), m); s.position.set(x, y, z); s.rotation.y = rotY; parent.add(s); return s; }
 
 function buildFunPark() {
-  const P = new THREE.Group(); scene.add(P);
+  const P = new THREE.Group(); P.name = 'funpark'; scene.add(P);
   const steel = mat('#d8dde3', { metalness: .8, roughness: .3 }), red = mat('#d62839', { roughness: .5 }), wood = mat('#8a6a48', { roughness: .9 });
   const waterM = new THREE.MeshPhysicalMaterial({ color: '#2bb6d6', roughness: .05, normalMap: waterN, normalScale: new THREE.Vector2(.4, .4), clearcoat: 1, emissive: '#0a4a5a', emissiveIntensity: .25, side: THREE.DoubleSide });
   // entrance arch + plaza paths
@@ -1543,7 +1544,7 @@ function makeProcCharacter(shirt, rng = Math.random, gender) {
 }
 // ---------------------------------------------------------------- realistic people (mid/ultra): ara3d characters, CC0 MakeHuman bodies + CMU motion capture
 const REAL = { m: [], f: [] };
-const REAL_FILES = Q.photo ? ['m1', 'm2', 'm3', 'm4', 'm5', 'f1', 'f2', 'f3', 'f4', 'f5'] : [];
+const REAL_FILES = !Q.photo ? [] : Q.ao ? ['m1', 'm2', 'm3', 'm4', 'm5', 'f1', 'f2', 'f3', 'f4', 'f5'] : ['m1', 'm3', 'm5', 'f1', 'f3', 'f4'];
 async function loadPeople() {
   await Promise.all(REAL_FILES.map(n => loader.loadAsync(`models/people/${n}.glb`).then(g => {
     g.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
@@ -3067,9 +3068,54 @@ function cullChars() {
     if (show === !ch.culled) continue; ch.culled = !show; for (const k of ch.cullKids) k.visible = show;
   }
 }
+
+// static batching: thousands of small city meshes -> a few hundred merged meshes (one per material and 64 m tile)
+function mergeStatic(root) {
+  root.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const groups = new Map(), victims = [], m = new THREE.Matrix4(), c = new V3();
+  root.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.userData.dyn || !o.geometry?.attributes?.position) return;
+    if (Array.isArray(o.material) && !(o.geometry.index && o.geometry.groups.length)) return;
+    for (let x = o; x && x !== root; x = x.parent) if (!x.visible || x.userData.dyn) return;
+    const g = o.geometry, at = Object.keys(g.attributes).filter(k => ['position', 'normal', 'uv', 'color'].includes(k)).sort().join(',');
+    if (!at.includes('normal')) return;
+    m.multiplyMatrices(inv, o.matrixWorld); if (m.determinant() < 0) return; // mirrored: winding would flip
+    if (!g.boundingSphere) g.computeBoundingSphere(); c.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld);
+    const tile = `${Math.floor(c.x / 64)}|${Math.floor(c.z / 64)}`;
+    const parts = Array.isArray(o.material) ? o.geometry.groups.map(gr => [o.material[gr.materialIndex], gr]) : [[o.material, null]];
+    if (parts.some(([mt]) => !mt)) return; const mm = m.clone();
+    for (const [mt, gr] of parts) {
+      const key = `${mt.uuid}|${o.castShadow ? 1 : 0}${o.receiveShadow ? 1 : 0}|${at}|${o.renderOrder}|${tile}`;
+      let e = groups.get(key); if (!e) groups.set(key, e = { mat: mt, cs: o.castShadow, rs: o.receiveShadow, ro: o.renderOrder, list: [], at: at.split(',') });
+      e.list.push([o, mm, gr]);
+    }
+  });
+  let made = 0, removed = 0;
+  for (const e of groups.values()) {
+    if (e.list.length < 2 && !e.list[0][2] && !Array.isArray(e.list[0][0].material)) continue;
+    const geos = e.list.map(([o, mm, gr]) => { let g = o.geometry.clone(); if (gr) g.setIndex(new THREE.BufferAttribute(g.index.array.slice(gr.start, gr.start + gr.count), 1)); for (const k of Object.keys(g.attributes)) if (!e.at.includes(k)) g.deleteAttribute(k); g.morphAttributes = {}; if (!g.index) { const n = g.attributes.position.count, idx = new (n > 65535 ? Uint32Array : Uint16Array)(n); for (let i = 0; i < n; i++) idx[i] = i; g.setIndex(new THREE.BufferAttribute(idx, 1)); } g.clearGroups(); return g.applyMatrix4(mm); });
+    const merged = mergeGeometries(geos, false); geos.forEach(g => g.dispose()); if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, e.mat); mesh.castShadow = e.cs; mesh.receiveShadow = e.rs; mesh.renderOrder = e.ro; mesh.matrixAutoUpdate = false; root.add(mesh); made++;
+    for (const [o] of e.list) if (o.parent) { o.parent.remove(o); removed++; }
+  }
+  // drop groups left empty
+  const empty = []; root.traverse(o => { if (o !== root && !o.isMesh && o.children.length === 0 && (o.type === 'Group' || o.type === 'Object3D')) empty.push(o); }); empty.forEach(o => o.parent?.remove(o));
+  return [removed, made];
+}
 function optimizeScene() { // tiny props don't need to cast shadows: fewer draw calls in the shadow pass
   const sp = new THREE.Sphere();
   scene.traverse(o => { if (!o.isMesh || o.isSkinnedMesh || !o.castShadow) return; if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); sp.copy(o.geometry.boundingSphere); const sc = o.getWorldScale(_t).x; if (sp.radius * sc < 1.2) o.castShadow = false; });
+  { // find what moves in the fun park: run the animations a few times and compare
+    const fp = scene.children.find(r => r.name === 'funpark');
+    if (fp) {
+      const markDeep = v => { if (v?.isObject3D) v.traverse(o => o.userData.dyn = true); else if (Array.isArray(v)) v.forEach(markDeep); };
+      for (const rd of Object.values(rides)) for (const v of Object.values(rd)) markDeep(v);
+      fp.updateMatrixWorld(true); const snap = new Map(); fp.traverse(o => { if (o.isMesh) snap.set(o, o.matrixWorld.clone()); });
+      const savedLoc = player.loc; for (let k = 1; k <= 4; k++) for (const f of spinners) try { f(.37, 10 + k * 1.3); } catch (e) { }
+      fp.updateMatrixWorld(true); for (const [o, mw] of snap) if (!o.matrixWorld.equals(mw)) o.userData.dyn = true; player.loc = savedLoc;
+    }
+  }
+  for (const r of scene.children) if (['world', 'sea', 'funpark', 'statue'].includes(r.name)) { const [x, y] = mergeStatic(r); console.info(`merge ${r.name}: ${x} -> ${y}`); }
   scene.traverse(o => { if (o.isMesh && !o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); });
 }
 const perf = { acc: 0, n: 0, fps: 60, low: 0, high: 0, level: 0, show: (() => { try { return localStorage.getItem('inc-fps') !== '0'; } catch (e) { return true; } })() };
