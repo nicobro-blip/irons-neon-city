@@ -299,8 +299,8 @@ async function loadModels() {
 // placeholder fallbacks, used when a GLB is missing
 function makeSedan(color) {
   const g = new THREE.Group();
-  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: .55, roughness: .32, clearcoat: 1, clearcoatRoughness: .06 });
-  const glass = new THREE.MeshPhysicalMaterial({ color: '#0e161d', metalness: .3, roughness: .04, clearcoat: 1 });
+  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: .55, roughness: .32, clearcoat: 1, clearcoatRoughness: .06 }); paint.userData.paint = true;
+  const glass = new THREE.MeshPhysicalMaterial({ color: '#0e161d', metalness: .3, roughness: .04, clearcoat: 1 }); glass.userData.glass = true;
   const dark = mat('#141414', { roughness: .7 });
   const ext = (shape, depth, m, bevel = .06) => { const geo = new THREE.ExtrudeGeometry(shape, { depth: depth - 2 * bevel, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 10 }); geo.translate(0, 0, -(depth - 2 * bevel) / 2); geo.rotateY(-Math.PI / 2); const me = new THREE.Mesh(geo, m); me.castShadow = me.receiveShadow = true; g.add(me); return me; };
   const b = new THREE.Shape(); b.moveTo(-2.2, .36); b.lineTo(-2.25, .74); b.quadraticCurveTo(-2.22, .96, -1.95, .98); b.lineTo(-1.15, 1.0); b.lineTo(1.12, .98); b.quadraticCurveTo(1.9, .93, 2.2, .78); b.quadraticCurveTo(2.32, .6, 2.24, .38); b.lineTo(1.82, .33);
@@ -319,7 +319,7 @@ function makeSedan(color) {
   [['wheel-front-left', .8, 1.35], ['wheel-front-right', -.8, 1.35], ['wheel-back-left', .8, -1.35], ['wheel-back-right', -.8, -1.35]].forEach(([n, x, z]) => {
     const p = new THREE.Group(); p.name = n; p.position.set(x, .36, z); g.add(p);
     const t = cyl(.36, .36, .24, tire, 0, 0, 0, p, 22); t.rotation.z = Math.PI / 2;
-    const r = cyl(.23, .23, .25, rim, 0, 0, 0, p, 10); r.rotation.z = Math.PI / 2;
+    const r = cyl(.23, .23, .25, rim, 0, 0, 0, p, 10); r.rotation.z = Math.PI / 2; r.name = 'rim';
   });
   return g;
 }
@@ -328,7 +328,7 @@ let sportsAO = null;
 function makeSports(color) {
   if (!M.sports) return makeSedan(color);
   const g = new THREE.Group(), src = M.sports.scene.clone(true), inner = new THREE.Group(); inner.rotation.y = Math.PI; inner.add(src); g.add(inner);
-  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: .6, roughness: .28, clearcoat: 1, clearcoatRoughness: .04 });
+  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: .6, roughness: .28, clearcoat: 1, clearcoatRoughness: .04 }); paint.userData.paint = true;
   src.traverse(o => { if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = false; const n = o.material.name;
     if (n === 'Body_Color') o.material = paint;
     else if (n === 'Glass_Gray') o.material = SPORT_GLASS;
@@ -2371,7 +2371,7 @@ function makeRealCharacter(shirt, rng = Math.random, gender, suit) {
   poseCtl(ch, n => bones[n]); ch.fixItem = it => { it.position.set(0, .085, .035); };
   ch.setLook = (sk, ice) => { const key = (ice ? 'ice' : '') + '|' + (sk || 'normal'); if (ch.look === key) return; ch.look = key; ch.ice = !!ice;
     const S = SKINS[sk] || {}; for (const [o, role, base] of parts) { const r = role === 'face' ? null : role; o.material = ice ? ICE : (r && (S[r] || ((r === 'jacket' || r === 'shirt') && S.cloth))) || base; } };
-  ch.setScarf = on => { if (!!ch.scarf === !!on) return; if (ch.scarf) { ch.scarf.parent?.remove(ch.scarf); ch.scarf = null; } if (on) { let neck = null; model.traverse(o => { if (!neck && o.isBone && /neck/i.test(o.name)) neck = o; }); if (neck) { ch.scarf = makeScarf(); neck.add(ch.scarf); } } };
+  ch.model = model; ch.setScarf = on => { if (!!ch.scarf === !!on) return; if (ch.scarf) { ch.scarf.parent?.remove(ch.scarf); ch.scarf = null; } if (on) { let neck = null; model.traverse(o => { if (!neck && o.isBone && /neck/i.test(o.name)) neck = o; }); if (neck) { ch.scarf = makeScarf(); neck.add(ch.scarf); } } };
   ch.play('idle'); return ch;
 }
 // skins: role -> material (missing role keeps the person's own look)
@@ -2431,8 +2431,8 @@ function hashRng(str) { let h = 2166136261; for (const c of String(str)) h = Mat
 const cars = [];
 function makePickup(color) { // huge lifted pickup with a chrome bull bar
   const g = new THREE.Group();
-  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: .6, roughness: .28, clearcoat: 1, clearcoatRoughness: .05 });
-  const glass = new THREE.MeshPhysicalMaterial({ color: '#0b1218', metalness: .3, roughness: .04, clearcoat: 1 });
+  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: .6, roughness: .28, clearcoat: 1, clearcoatRoughness: .05 }); paint.userData.paint = true;
+  const glass = new THREE.MeshPhysicalMaterial({ color: '#0b1218', metalness: .3, roughness: .04, clearcoat: 1 }); glass.userData.glass = true;
   const dark = mat('#131313', { roughness: .7 }), chrome = mat('#e4e8ec', { metalness: 1, roughness: .12 });
   box(2.2, .35, 5.8, dark, 0, .95, 0, g);                       // frame
   const body = box(2.4, .9, 6.0, paint, 0, 1.55, 0, g); body.name = 'body';
@@ -2456,19 +2456,249 @@ function makePickup(color) { // huge lifted pickup with a chrome bull bar
     const p = new THREE.Group(); p.name = n; p.position.set(x, .62, z); g.add(p);
     const t = cyl(.62, .62, .5, tire, 0, 0, 0, p, 24); t.rotation.z = Math.PI / 2;
     for (let k = 0; k < 10; k++) { const tr = box(.52, .1, .14, tire, 0, 0, 0, p); tr.position.set(0, Math.cos(k / 10 * 6.283) * .62, Math.sin(k / 10 * 6.283) * .62); tr.rotation.x = k / 10 * 6.283; }
-    const r = cyl(.36, .36, .52, rim, 0, 0, 0, p, 8); r.rotation.z = Math.PI / 2;
+    const r = cyl(.36, .36, .52, rim, 0, 0, 0, p, 8); r.rotation.z = Math.PI / 2; r.name = 'rim';
   });
   return g;
 }
 function makeCar(key, color, x, z, heading) {
   const g = new THREE.Group(); scene.add(g);
-  const m = key === 'pickup' ? makePickup(color) : key === 'sports' ? makeSports(color) : makeSedan(color); m.rotation.y = CAR_ROT; g.add(m);
+  const kind = ['pickup', 'sports', 'kart'].includes(key) ? key : 'sedan'; const m = buildCarModel(kind, color); m.rotation.y = CAR_ROT; g.add(m);
   const wheels = {}; ['wheel-front-left', 'wheel-front-right', 'wheel-back-left', 'wheel-back-right'].forEach(n => { const w = m.getObjectByName(n); if (w) { w.rotation.order = 'YXZ'; wheels[n] = w; } });
-  const c = { g, model: m, wheels, pos: new V3(x, 0, z), vel: new V3(), heading, yawRate: 0, steer: 0, spin: 0, fuel: 40, y: 0, drift: 0, key, color };
+  const c = { g, model: m, wheels, pos: new V3(x, 0, z), vel: new V3(), heading, yawRate: 0, steer: 0, spin: 0, fuel: 40, y: 0, drift: 0, key, color, kind, tune: {} };
   g.position.copy(c.pos); g.rotation.y = heading; cars.push(c); return c;
 }
 let playerCarIdx = 0;
 const traffic = [];
+
+// ---------------------------------------------------------------- clothing store IRON STYLE, car dealer IRON MOTORS, IRON TUNING
+SHOPS.push(
+  { id: 'cloth', name: 'IRON STYLE', sub: 'Mode · Streetwear · Accessoires', block: [1, 1], side: [0, -1], cells: 3, h: 8, wall: '#efe7dc', accent: '#111111', sign: ['#111111', '#f4efe6'], icon: '👕' },
+  { id: 'autohaus', name: 'IRON MOTORS', sub: 'Autohaus · Tuning', block: [0, -2], side: [0, 1], cells: 3, h: 10, wall: '#dfe4ea', accent: '#ff6a00', sign: ['#0f1115', '#ff6a00'], neon: true, icon: '🚗' },
+);
+Object.assign(SHOP_HOURS, { cloth: [8, 24], autohaus: [8, 24] });
+const SHOP_WELCOME = { cloth: '👕 Willkommen bei IRON STYLE – probier ruhig alles an!', autohaus: '🚗 Willkommen bei IRON MOTORS. Unser Star: der Iron Kart Sport 3000!' };
+// new outfits (they also show up in the K menu once bought)
+{
+  const hawaii = canvasTex(256, 256, (g, w, h) => { g.fillStyle = '#0d7f8c'; g.fillRect(0, 0, w, h); for (let k = 0; k < 40; k++) { const x = (k * 53) % w, y = (k * 97) % h; g.fillStyle = ['#ffd23f', '#ff6b9e', '#ffffff', '#7dffb0'][k % 4]; for (let a = 0; a < 5; a++) { g.beginPath(); g.ellipse(x + Math.cos(a * 1.256) * 7, y + Math.sin(a * 1.256) * 7, 6, 3.5, a * 1.256, 0, 7); g.fill(); } g.fillStyle = '#5a2d14'; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); } }, [3, 3]);
+  const camo = canvasTex(256, 256, (g, w, h) => { g.fillStyle = '#4a5a3a'; g.fillRect(0, 0, w, h); for (let k = 0; k < 70; k++) { g.fillStyle = ['#2f3a25', '#6b7a4f', '#3b2f22'][k % 3]; g.beginPath(); g.ellipse((k * 71) % w, (k * 43) % h, 10 + k % 14, 6 + k % 9, k, 0, 7); g.fill(); } }, [3, 3]);
+  Object.assign(SKINS, {
+    street: { cloth: M2('#1b1b1f', { roughness: .9 }), pants: M2('#2b3a55', { roughness: .85 }), shoe: M2('#f4f4f4', { roughness: .5 }) },
+    sommer: { cloth: new THREE.MeshStandardMaterial({ map: hawaii, roughness: .8 }), pants: M2('#d8c7a0', { roughness: .9 }), shoe: M2('#c9a27a') },
+    leder: { cloth: M2('#1a1410', { roughness: .32, metalness: .1 }), pants: M2('#111214', { roughness: .7 }), shoe: M2('#2a1608', { roughness: .25 }) },
+    trainer: { cloth: suitMat('#18306e', '#ffffff', 'pin'), pants: suitMat('#18306e', '#ffffff', 'pin'), shoe: M2('#f4f4f4') },
+    miami: { cloth: M2('#f2efe9', { roughness: .55 }), pants: M2('#f2efe9', { roughness: .55 }), shoe: M2('#c9a27a', { roughness: .3 }) },
+    rapper: { cloth: M2('#0d0d0d', { roughness: .8 }), pants: M2('#0d0d0d', { roughness: .8 }), shoe: GOLD },
+    camo: { cloth: new THREE.MeshStandardMaterial({ map: camo, roughness: .9 }), pants: new THREE.MeshStandardMaterial({ map: camo, roughness: .9 }), shoe: M2('#2a2016') },
+  });
+  Object.assign(SKIN_NAMES, { street: 'Streetwear Hoodie', sommer: 'Sommer-Hemd „Palmenküste“', leder: 'Lederjacke', trainer: 'Trainingsanzug', miami: 'Weißer Sommeranzug', rapper: 'Black & Gold', camo: 'Camo-Look' });
+}
+// accessories: sunglasses, cap, gold chain, hat (other players see them)
+const ACC = { g: ['🕶️ Sonnenbrille „Iron Shades“', 90], c: ['🧢 Basecap', 60], k: ['📿 Goldkette', 800], h: ['👒 Panama-Hut', 140] };
+let myAcc = ''; try { myAcc = (localStorage.getItem('inc-acc') || '').replace(/[^gckh]/g, ''); } catch (e) { }
+const hasAcc = a => net.admin || owned.includes('acc_' + a);
+const accStr = () => [...myAcc].filter(hasAcc).join('');
+function makeAcc(a) {
+  const g = new THREE.Group();
+  if (a === 'g') { const fr = mat('#0a0a0a', { roughness: .3, metalness: .4 }), lens = new THREE.MeshPhysicalMaterial({ color: '#141414', metalness: .6, roughness: .05, clearcoat: 1, iridescence: .6 });
+    for (const sx of [-1, 1]) { const l = new THREE.Mesh(new THREE.CircleGeometry(.028, 18), lens); l.position.set(sx * .033, 0, 0); l.scale.set(1.2, 1, 1); g.add(l); const rim = new THREE.Mesh(new THREE.TorusGeometry(.03, .004, 6, 20), fr); rim.position.copy(l.position); rim.scale.set(1.15, 1, 1); g.add(rim); const arm = box(.004, .006, .1, fr, sx * .072, .004, -.05, g); }
+    box(.022, .005, .005, fr, 0, .008, 0, g); g.position.set(0, .085, .098); }
+  if (a === 'c') { const cm = mat('#c1121f', { roughness: .85 }); const top = new THREE.Mesh(new THREE.SphereGeometry(.105, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), cm); top.scale.set(1, .8, 1.08); g.add(top); const peak = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .008, 18, 1, false, -Math.PI / 2, Math.PI), cm); peak.scale.set(1, 1, 1.25); peak.position.set(0, .002, .07); g.add(peak); const logo = box(.04, .025, .004, mat('#ffffff'), 0, .05, .1, g); logo.rotation.x = -.5; g.position.set(0, .135, .005); }
+  if (a === 'h') { const hm = mat('#efe3c4', { roughness: .9 }); cyl(.17, .17, .008, hm, 0, 0, 0, g, 24); cyl(.085, .1, .1, hm, 0, .05, 0, g, 20); cyl(.101, .101, .022, mat('#1b1b1b'), 0, .015, 0, g, 20); g.position.set(0, .15, 0); }
+  if (a === 'k') { const t = new THREE.Mesh(new THREE.TorusGeometry(.085, .007, 6, 32), GOLD); t.rotation.x = Math.PI / 2 - .85; t.position.set(0, -.04, .05); t.scale.set(1.05, 1.3, 1); g.add(t); const pend = new THREE.Mesh(new THREE.OctahedronGeometry(.018, 0), GOLD); pend.position.set(0, -.1, .1); g.add(pend); }
+  return g;
+}
+function setAccOn(ch, s) {
+  s = (s || '').replace(/[^gckh]/g, ''); if (ch.accS === s) return; ch.accS = s; (ch.accM || []).forEach(o => o.parent?.remove(o)); ch.accM = [];
+  if (!s || !ch.model) return; let head = null, neck = null; ch.model.traverse(o => { if (!o.isBone) return; if (!head && /head$/i.test(o.name)) head = o; if (!neck && /neck/i.test(o.name)) neck = o; });
+  let eye = null, top = null; if (head) { ch.model.updateMatrixWorld(true); const e = [], w = new V3(); head.traverse(o => { if (!o.isBone || o === head) return; if (/eye/i.test(o.name)) e.push(head.worldToLocal(o.getWorldPosition(w.clone()))); if (/top/i.test(o.name)) top = head.worldToLocal(o.getWorldPosition(w.clone())); }); if (e.length) eye = e.reduce((s2, v) => s2.add(v), new V3()).multiplyScalar(1 / e.length); }
+  for (const a of s) { const bone = a === 'k' ? neck : head; if (!bone) continue; const m = makeAcc(a); bone.add(m); ch.accM.push(m);
+    if (a === 'g' && eye) { const f = new V3(eye.x, 0, eye.z); if (f.lengthSq() < 1e-4) f.set(0, 0, 1); f.normalize(); m.position.copy(eye).addScaledVector(f, .04); m.position.y -= .008; m.scale.setScalar(.8); m.rotation.y = Math.atan2(f.x, f.z); }
+    if ((a === 'c' || a === 'h') && top) { m.position.copy(top).multiplyScalar(a === 'c' ? .56 : .66); if (eye) { const f = new V3(eye.x, 0, eye.z).normalize(); m.rotation.y = Math.atan2(f.x, f.z); } } }
+}
+function clothMenu() {
+  openMenu('IRON STYLE – Outfits', net.admin ? 'Als Chef ist alles gratis.' : 'Gekauft = gehört dir. Alle sehen dein Outfit.', ['street', 'sommer', 'leder', 'trainer', 'camo', 'miami', 'rapper', 'anzug', 'sportler'].map(k => {
+    const have = hasSkin(k); return [SKIN_NAMES[k] + (k === ownSkin ? ' (an)' : have ? ' anziehen' : ''), have ? 0 : SKIN_PRICE[k], () => {
+      if (!have) { owned.push(k); saveOwned(); toast(`👕 „${SKIN_NAMES[k]}“ gekauft!`, '#7dffb0'); }
+      ownSkin = k; try { localStorage.setItem('inc-skin', k); } catch (e) { } if (net.state.skin && !net.admin) toast(`Hinweis: Der Chef hat gerade „${SKIN_NAMES[net.state.skin]}“ für alle festgelegt.`); rebuildPlayer(); player.ch.root.visible = true; }, 'card'];
+  }));
+}
+function accMenu() {
+  openMenu('IRON STYLE – Accessoires', 'Anziehen, ablegen, kombinieren.', Object.keys(ACC).map(a => { const have = hasAcc(a), on = myAcc.includes(a);
+    return [ACC[a][0] + (on ? ' ablegen' : have ? ' anlegen' : ''), have ? 0 : ACC[a][1], () => { if (!have) { owned.push('acc_' + a); saveOwned(); toast(`${ACC[a][0]} gekauft!`, '#7dffb0'); }
+      myAcc = on ? myAcc.replace(a, '') : (a === 'c' ? myAcc.replace('h', '') : a === 'h' ? myAcc.replace('c', '') : myAcc) + a; try { localStorage.setItem('inc-acc', myAcc); } catch (e) { } setAccOn(player.ch, accStr()); }, 'card']; }));
+}
+function saveOwned() { try { localStorage.setItem('inc-owned', JSON.stringify(owned)); } catch (e) { } }
+// pays with cash first, then the bank card; admins get it for free
+function payAny(p) { if (net.admin) { toast('👑 Chef: geht aufs Haus.', '#ffd23f'); return true; } if (stats.cash + stats.bank < p) { toast(`Nicht genug Geld (${fmt(p)} nötig).`, '#ff3d8b'); return false; } const c = Math.min(stats.cash, p); stats.cash -= c; stats.bank -= p - c; if (p - c > 0) toast(`💳 ${fmt(p - c)} per Karte bezahlt.`); return true; }
+
+// ---- cars: the original "Iron Kart Sport 3000" hypercar, tuning A–Z
+function makeKart(color) {
+  const g = new THREE.Group();
+  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: .6, roughness: .25, clearcoat: 1, clearcoatRoughness: .03 }); paint.userData.paint = true;
+  const carbon = new THREE.MeshPhysicalMaterial({ map: canvasTex(64, 64, (c, w, h) => { for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) { c.fillStyle = ((x + y) / 4) % 2 ? '#1a1a1c' : '#0c0c0e'; c.fillRect(x, y, 4, 4); } }, [8, 8]), roughness: .3, clearcoat: 1 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: '#0a0e12', metalness: .3, roughness: .03, clearcoat: 1, transparent: true, opacity: .85 }); glass.userData.glass = true;
+  const ext = (shape, depth, m, bevel = .05, y = 0) => { const geo = new THREE.ExtrudeGeometry(shape, { depth: depth - 2 * bevel, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 12 }); geo.translate(0, y, -(depth - 2 * bevel) / 2); geo.rotateY(-Math.PI / 2); const me = new THREE.Mesh(geo, m); me.castShadow = me.receiveShadow = true; g.add(me); return me; };
+  // low wedge body: lower tub (full width) + narrower upper shell = sculpted shoulders, sharp nose, long rear deck
+  const b = new THREE.Shape(); b.moveTo(2.4, .3); b.lineTo(2.46, .44); b.lineTo(1.2, .56); b.lineTo(-2.0, .64); b.lineTo(-2.3, .6); b.lineTo(-2.32, .42); b.lineTo(-2.2, .28);
+  b.lineTo(-1.88, .28); b.absarc(-1.45, .36, .45, 0, Math.PI, false); b.lineTo(1.04, .28); b.absarc(1.5, .36, .45, 0, Math.PI, false); b.lineTo(2.4, .3);
+  ext(b, 2.0, paint).name = 'body';
+  const u = new THREE.Shape(); u.moveTo(2.36, .44); u.lineTo(1.0, .76); u.lineTo(-1.5, .88); u.lineTo(-2.26, .84); u.lineTo(-2.3, .58); u.lineTo(2.3, .42);
+  ext(u, 1.62, paint, .07);
+  // muscular wheel-arch flares
+  for (const [x, z, rr] of [[.9, 1.5, .5], [-.9, 1.5, .5], [.93, -1.45, .53], [-.93, -1.45, .53]]) { const f = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr, .3, 20, 1, true, -Math.PI / 2, Math.PI), paint); f.rotation.z = Math.PI / 2; f.rotation.y = 0; f.position.set(x, .36, z); g.add(f); }
+  // cockpit canopy
+  const c = new THREE.Shape(); c.moveTo(1.15, .76); c.quadraticCurveTo(.35, 1.2, -.35, 1.18); c.lineTo(-1.35, .88); c.lineTo(1.15, .76); ext(c, 1.36, glass, .05);
+  box(.9, .03, 1.0, paint, -.45, 1.17, 0, g).rotation.z = 0; // roof spine
+  // side intakes + carbon skirts + splitter + diffuser
+  for (const sx of [-1, 1]) { const it = box(.06, .28, 1.0, mat('#050506', { roughness: .6 }), sx * 1.02, .55, -.55, g); it.rotation.y = sx * .12; box(.05, .1, 3.0, carbon, sx * 1.0, .22, 0, g); box(.1, .05, .22, carbon, sx * .9, .86, .95, g); }
+  box(2.0, .05, .4, carbon, 0, .18, 2.3, g); box(1.8, .22, .3, carbon, 0, .28, -2.22, g); for (let k = -3; k <= 3; k++) box(.03, .2, .32, carbon, k * .24, .26, -2.2, g);
+  // Y-shaped LED headlights (front) and full-width light bar (rear)
+  const led = new THREE.MeshStandardMaterial({ color: '#fff', emissive: '#e8f6ff', emissiveIntensity: 2.2 }), tail = new THREE.MeshStandardMaterial({ color: '#600', emissive: '#ff1a1a', emissiveIntensity: 1.4 });
+  for (const sx of [-1, 1]) { const a1 = box(.42, .035, .03, led, sx * .55, .5, 2.32, g); a1.rotation.z = sx * .35; const a2 = box(.25, .035, .03, led, sx * .78, .56, 2.25, g); a2.rotation.z = -sx * .55; a2.rotation.y = sx * .4; }
+  box(1.9, .05, .04, tail, 0, .74, -2.27, g); for (const sx of [-1, 1]) box(.06, .2, .04, tail, sx * .95, .65, -2.27, g);
+  // hexagonal centre exhaust
+  const ex = cyl(.11, .11, .2, mat('#2a2a2a', { metalness: 1, roughness: .2 }), 0, .45, -2.25, g, 6); ex.rotation.x = Math.PI / 2;
+  // engine cover louvres
+  for (let k = 0; k < 6; k++) box(1.0, .025, .06, carbon, 0, .88 + k * .002, -1.4 - k * .14, g);
+  box(2.0, .14, 4.4, mat('#111', { roughness: .8 }), 0, .2, 0, g);
+  const tire = mat('#141414', { roughness: .9 }), rim = mat('#1d1d1f', { metalness: .9, roughness: .2 });
+  [['wheel-front-left', .9, 1.5, .34], ['wheel-front-right', -.9, 1.5, .34], ['wheel-back-left', .92, -1.45, .37], ['wheel-back-right', -.92, -1.45, .37]].forEach(([n, x, z, rr]) => {
+    const p = new THREE.Group(); p.name = n; p.position.set(x, rr, z); g.add(p);
+    const t = cyl(rr, rr, .32, tire, 0, 0, 0, p, 24); t.rotation.z = Math.PI / 2;
+    const r = cyl(rr * .7, rr * .7, .33, rim, 0, 0, 0, p, 10); r.rotation.z = Math.PI / 2; r.name = 'rim';
+    for (let k = 0; k < 5; k++) { const sp = box(.34, .05, rr * 1.2, rim, 0, 0, 0, p); sp.rotation.x = k / 5 * Math.PI; sp.name = 'rim'; }
+    const cal = box(.04, .1, .14, mat('#ff6a00', { emissive: '#ff6a00', emissiveIntensity: .3 }), (x > 0 ? -1 : 1) * .12 + 0, .14, .1, p);
+  });
+  g.userData.kart = true; return g;
+}
+const CAR_SHOP = { sedan: ['Neon Limousine', 5000], sports: ['Sportwagen „Bay Runner“', 15000], kart: ['Iron Kart Sport 3000', 75000] };
+const CAR_COLORS = [['Rennrot', '#b3121b'], ['Neon-Orange', '#ff6a00'], ['Giftgrün', '#3fd13a'], ['Ozeanblau', '#1e3a8a'], ['Mitternacht', '#0d0f14'], ['Perlweiß', '#eceae4'], ['Gold', '#c9a227'], ['Lila Nacht', '#5b2a86'], ['Baby-Pink', '#ff8fc2'], ['Titan-Grau', '#5a6068']];
+function buildCarModel(kind, color) { return kind === 'pickup' ? makePickup(color) : kind === 'kart' ? makeKart(color) : kind === 'sports' ? makeSports(color) : makeSedan(color); }
+function setCarModel(c, kind, color) {
+  if (c.model) c.g.remove(c.model); const m = buildCarModel(kind, color); m.rotation.y = CAR_ROT; c.g.add(m); c.model = m; c.kind = kind; c.color = color; c.pickup = kind === 'pickup';
+  c.wheels = {}; ['wheel-front-left', 'wheel-front-right', 'wheel-back-left', 'wheel-back-right'].forEach(n => { const w = m.getObjectByName(n); if (w) { w.rotation.order = 'YXZ'; c.wheels[n] = w; } });
+  c.tuneKey = null; applyTune(c);
+}
+const RIM_MATS = { black: new THREE.MeshStandardMaterial({ color: '#0b0b0c', metalness: .8, roughness: .35 }), gold: new THREE.MeshStandardMaterial({ color: '#d4a94a', metalness: 1, roughness: .18 }), neon: new THREE.MeshStandardMaterial({ color: '#19e3c6', emissive: '#19e3c6', emissiveIntensity: 1.2, metalness: .5, roughness: .3 }), chrome: new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: 1, roughness: .06 }) };
+const TUNE_VIS = { f: ['gloss', 'matt', 'chrome', 'pearl'], w: ['std', 'black', 'gold', 'neon', 'chrome'], s: [0, 1, 2], u: ['', '#ff2d95', '#19e3ff', '#ffd23f', '#3fff7a', '#b66bff'], l: [0, 1, 2], t: [0, 1, 2], sm: ['', '#ff2d95', '#19e3ff', '#ffd23f', '#3fff7a', '#b66bff'] };
+const tuneStr = c => { const t = c.tune || {}; return ['f', 'w', 's', 'u', 'l', 't', 'sm'].map(k => Math.max(0, TUNE_VIS[k].indexOf(t[k] ?? TUNE_VIS[k][0]))).join(''); };
+const tuneFromStr = s => { const t = {}; if (typeof s !== 'string' || !/^\d{7}$/.test(s)) return t; ['f', 'w', 's', 'u', 'l', 't', 'sm'].forEach((k, i) => { const v = TUNE_VIS[k][+s[i]]; if (v !== undefined) t[k] = v; }); return t; };
+let glowTex = null;
+function applyTune(c) {
+  const m = c.model; if (!m) return; const t = c.tune || (c.tune = {}); const key = tuneStr(c) + c.color; if (c.tuneKey === key) return; c.tuneKey = key;
+  // paint finish
+  m.traverse(o => { if (!o.isMesh) return; const mm = o.material; if (!mm || Array.isArray(mm)) return;
+    if (mm.userData.paint || mm.name === 'Body_Color' || o.name === 'body' && mm.clearcoat !== undefined) { mm.userData.paint = true; mm.color.set(c.color);
+      const f = t.f || 'gloss'; mm.metalness = { gloss: .6, matt: .25, chrome: 1, pearl: .45 }[f]; mm.roughness = { gloss: .28, matt: .62, chrome: .05, pearl: .2 }[f]; mm.clearcoat = f === 'matt' ? 0 : 1; if ('iridescence' in mm) mm.iridescence = f === 'pearl' ? 1 : 0; mm.needsUpdate = true; }
+    if (o.name === 'rim' || /^rim/.test(o.name) || /^rim/.test(o.parent?.name || '')) { o.userData.rim0 ||= mm; o.material = t.w && t.w !== 'std' ? RIM_MATS[t.w] : o.userData.rim0; }
+    if (mm.userData.glass || mm === SPORT_GLASS || mm.userData.tintOf) { const base = mm.userData.tintOf || mm; if (!t.t) o.material = base; else { const tm = base.clone(); tm.userData = { tintOf: base }; tm.color.set('#020304'); tm.transparent = true; tm.opacity = t.t === 2 ? .97 : .9; o.material = tm; } } });
+  // spoiler, underglow, nitro flame: rebuilt from the car's real size
+  for (const k of ['spoiler', 'glow', 'flame']) if (m.userData[k]) { m.remove(m.userData[k]); m.userData[k] = null; }
+  if (!m.userData.bb) { const p = m.parent, r = m.rotation.y; m.removeFromParent(); m.rotation.y = 0; m.position.set(0, 0, 0); m.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(m); m.userData.bb = bb; m.rotation.y = r; if (p) p.add(m); }
+  const bb = m.userData.bb, W = bb.max.x - bb.min.x, L = bb.max.z - bb.min.z, deck = bb.min.y + (bb.max.y - bb.min.y) * (c.kind === 'pickup' ? .55 : c.kind === 'kart' ? .82 : .64);
+  if (t.s) { const sg = new THREE.Group(), pm = m.getObjectByName('body')?.material || mat(c.color), cf = mat('#111', { roughness: .4 }); sg.position.set(0, deck, bb.min.z + .3);
+    if (t.s === 1) box(W * .82, .05, .22, pm, 0, .04, 0, sg).rotation.x = -.25;
+    else { for (const sx of [-1, 1]) box(.05, .38, .1, cf, sx * W * .3, .19, 0, sg); const wing = box(W * .95, .05, .42, cf, 0, .4, -.05, sg); wing.rotation.x = -.12; for (const sx of [-1, 1]) box(.03, .16, .5, pm, sx * W * .47, .42, -.05, sg); }
+    m.add(sg); m.userData.spoiler = sg; }
+  m.position.y = -[0, .05, .1][t.l || 0];
+  if (t.u) { glowTex ||= canvasTex(128, 128, (g2, w, h) => { const gr = g2.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.55, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g2.fillStyle = gr; g2.fillRect(0, 0, w, h); });
+    const gm = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.7, L * 1.25), new THREE.MeshBasicMaterial({ map: glowTex, color: t.u, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); gm.rotation.x = -Math.PI / 2; gm.position.y = .04 - (m.position.y || 0); gm.renderOrder = 3;
+    const tube = box(W * .7, .03, L * .7, new THREE.MeshBasicMaterial({ color: t.u, toneMapped: false }), 0, .16, 0); const gg = new THREE.Group(); gg.add(gm, tube); m.add(gg); m.userData.glow = gg; }
+  if (t.n) { const fl = new THREE.Mesh(new THREE.ConeGeometry(.12, .9, 10, 1, true), new THREE.MeshBasicMaterial({ color: '#6fd0ff', transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); fl.rotation.x = -Math.PI / 2; fl.position.set(0, bb.min.y + (bb.max.y - bb.min.y) * .3, bb.min.z - .4); fl.visible = false; m.add(fl); m.userData.flame = fl; }
+  if (c === cars[0]) saveMyCar();
+}
+function saveMyCar() { const c = cars[0]; try { localStorage.setItem('inc-mycar', JSON.stringify({ kind: c.kind, color: c.color, tune: c.tune || {} })); } catch (e) { } }
+let ownedCars = ['sports']; try { const v = JSON.parse(localStorage.getItem('inc-cars') || '[]'); if (Array.isArray(v)) ownedCars = [...new Set(['sports', ...v.filter(k => CAR_SHOP[k])])]; } catch (e) { }
+function loadMyCar() { try { const v = JSON.parse(localStorage.getItem('inc-mycar') || 'null'); if (!v || !CAR_SHOP[v.kind] || !/^#[0-9a-f]{6}$/i.test(v.color)) return; const c = cars[0]; const t = {}; for (const k of ['f', 'w', 's', 'u', 'l', 't', 'sm']) if (v.tune && TUNE_VIS[k].includes(v.tune[k])) t[k] = v.tune[k]; for (const k of ['e']) if ([0, 1, 2, 3].includes(v.tune?.[k])) t[k] = v.tune[k]; for (const k of ['tb', 'n']) if (v.tune?.[k]) t[k] = 1; c.tune = t; setCarModel(c, v.kind, v.color); } catch (e) { } }
+// a car bought at IRON MOTORS replaces your own car and waits in front of the door
+function buyCar(kind, color) {
+  if (!ownedCars.includes(kind)) { ownedCars.push(kind); try { localStorage.setItem('inc-cars', JSON.stringify(ownedCars)); } catch (e) { } }
+  const c = cars[0]; const keep = c.kind === kind ? c.tune : {}; c.tune = { ...keep }; setCarModel(c, kind, color);
+  const d = shopDoors.autohaus; const n = d.n; c.pos.copy(d.pos).addScaledVector(n, 7.5); c.pos.x += n.z * 6; c.pos.z += n.x * 6; c.heading = Math.atan2(n.z, -n.x) || Math.PI / 2; c.vel.set(0, 0, 0); c.fuel = 60; saveMyCar();
+  fade(() => { applyLocation('out'); playerCarIdx = 0; player.mode = 'car'; player.ch.root.visible = false; camYaw = c.heading; });
+  toast(`🔑 Glückwunsch! Dein ${CAR_SHOP[kind][0]} steht vor der Tür.`, '#7dffb0');
+}
+function carBuyMenu(kind) {
+  const [name, price] = CAR_SHOP[kind], have = ownedCars.includes(kind) || net.admin;
+  openMenu(name, have ? 'Gehört dir schon – Farbe wählen und losfahren.' : `${fmt(price)} · bar oder Karte. Farbe wählen:`, CAR_COLORS.map(([cn, col]) => [`${cn}`, have ? 0 : price, () => buyCar(kind, col), 'card']));
+}
+// ---- tuning: drive onto the pad in front of IRON MOTORS
+const TUNE_PADS = [];
+function tuneMenu() {
+  const c = cars[playerCarIdx]; if (player.mode !== 'car' || !c) return toast('Fahr mit deinem Auto auf die Tuning-Fläche.');
+  if (c !== cars[0] && !net.admin) return toast('Tunen kannst du nur dein eigenes Auto.', '#ffb347');
+  const t = c.tune || (c.tune = {}); const set = (k, v, msg) => () => { if (v === 0 || v === '' || v === 'std' || v === 'gloss') delete t[k]; else t[k] = v; applyTune(c); ding(); toast('🔧 ' + msg, '#19e3c6'); setTimeout(tuneMenu, 60); };
+  const sub = (title, items) => () => setTimeout(() => openMenu(title, 'IRON TUNING', [...items, ['⬅ Zurück', 0, () => setTimeout(tuneMenu, 60)]]), 30);
+  const mark = (on, s) => (on ? '✅ ' : '') + s;
+  openMenu('🔧 IRON TUNING', `${CAR_SHOP[c.kind]?.[0] || 'Auto'} · Motor Stufe ${t.e || 0}${t.tb ? ' · Turbo' : ''}${t.n ? ' · Nitro (Shift)' : ''}`, [
+    ['🎨 Lackfarbe', 0, sub('Lackfarbe', CAR_COLORS.map(([n, col]) => [mark(c.color === col, n), c.color === col ? 0 : 300, () => { c.color = col; c.tuneKey = null; applyTune(c); ding(); setTimeout(tuneMenu, 60); }, 'card']))],
+    ['✨ Lackart', 0, sub('Lackart', [['Glanz', 0, 'gloss'], ['Matt', 800, 'matt'], ['Perlmutt', 1500, 'pearl'], ['Chrom', 2500, 'chrome']].map(([n, p, v]) => [mark((t.f || 'gloss') === v, n), (t.f || 'gloss') === v ? 0 : p, set('f', v, 'Lackart: ' + n), 'card']))],
+    ['🛞 Felgen', 0, sub('Felgen', [['Serie', 0, 'std'], ['Schwarz matt', 600, 'black'], ['Chrom', 900, 'chrome'], ['Gold', 1200, 'gold'], ['Neon', 1500, 'neon']].map(([n, p, v]) => [mark((t.w || 'std') === v, n), (t.w || 'std') === v ? 0 : p, set('w', v, 'Felgen: ' + n), 'card']))],
+    ['🪽 Spoiler', 0, sub('Spoiler', [['Kein Spoiler', 0, 0], ['Heck-Lippe', 500, 1], ['GT-Flügel', 1500, 2]].map(([n, p, v]) => [mark((t.s || 0) === v, n), (t.s || 0) === v ? 0 : p, set('s', v, n), 'card']))],
+    ['💡 Unterboden-Neon', 0, sub('Unterboden-Neon', [['Aus', 0, ''], ['Pink', 900, '#ff2d95'], ['Cyan', 900, '#19e3ff'], ['Gold', 900, '#ffd23f'], ['Grün', 900, '#3fff7a'], ['Lila', 900, '#b66bff']].map(([n, p, v]) => [mark((t.u || '') === v, n), (t.u || '') === v ? 0 : p, set('u', v, 'Unterboden: ' + n), 'card']))],
+    ['⬇️ Fahrwerk & Scheiben', 0, sub('Fahrwerk & Scheiben', [['Fahrwerk Serie', 0, 'l', 0], ['Sportfahrwerk (tiefer)', 400, 'l', 1], ['Extrem tief', 900, 'l', 2], ['Scheiben klar', 0, 't', 0], ['Scheiben getönt', 200, 't', 1], ['Limo-Tönung', 500, 't', 2]].map(([n, p, k, v]) => [mark((t[k] || 0) === v, n), (t[k] || 0) === v ? 0 : p, set(k, v, n), 'card']))],
+    ['🏎️ Leistung', 0, sub('Leistung', [['Motor Stufe 1 (+8 %)', 2000, 'e', 1], ['Motor Stufe 2 (+16 %)', 5000, 'e', 2], ['Motor Stufe 3 (+24 %)', 10000, 'e', 3], ['Turbo (mehr Beschleunigung)', 6000, 'tb', 1], ['Nitro (Shift drücken)', 8000, 'n', 1]].map(([n, p, k, v]) => [mark((t[k] || 0) >= v && (k !== 'e' || t.e === v), n), (t[k] || 0) >= v && (k !== 'e' || t.e === v) ? 0 : p, set(k, v, n), 'card']))],
+    ['💨 Reifenqualm-Farbe', 0, sub('Reifenqualm', [['Weiß', 0, ''], ['Pink', 400, '#ff2d95'], ['Cyan', 400, '#19e3ff'], ['Gold', 400, '#ffd23f'], ['Grün', 400, '#3fff7a'], ['Lila', 400, '#b66bff']].map(([n, p, v]) => [mark((t.sm || '') === v, n), (t.sm || '') === v ? 0 : p, set('sm', v, 'Qualm: ' + n), 'card']))],
+    ['♻️ Alles auf Serie zurück', 0, () => { c.tune = {}; applyTune(c); toast('Auto ist wieder Serie.'); }],
+  ]);
+}
+const dealerFx = { turn: null, cars: [] };
+function p9Rooms() {
+  const neonM = c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 2.2 });
+  // ---- IRON STYLE
+  { const r = room('cloth', 19, 26, 18, 5.5, new THREE.MeshPhysicalMaterial({ map: woodTex('#c8a77e', [8, 6]), roughness: .35, clearcoat: .4 }), new THREE.MeshStandardMaterial({ color: '#efe9e0', side: THREE.BackSide, roughness: .9 }), [[0, 5, 0, '#fff4e4', 38], [-8, 4.8, -4, '#fff', 20], [8, 4.8, -4, '#ffe6c4', 20]]);
+    r.soft = .3; const rail = mat('#1b1b1b', { metalness: .8, roughness: .3 });
+    const sg = new THREE.Mesh(new THREE.PlaneGeometry(8, 1.6), new THREE.MeshBasicMaterial({ map: signTex('IRON STYLE', 'Fashion · Neon City', '#111111', '#f4efe6'), toneMapped: false })); sg.position.set(0, 4.3, -8.9); r.g.add(sg);
+    // clothes racks with colourful shirts
+    const cols = ['#c1121f', '#1e3a8a', '#f4f4f4', '#111', '#3fd13a', '#ffd23f', '#ff8fc2', '#5b2a86', '#d8c7a0', '#0d7f8c'];
+    for (const [x, z] of [[-9, -3], [-9, 2], [9, -3], [9, 2], [-3, 3.5], [3, 3.5]]) { box(3.2, .05, .05, rail, x, 1.7, z, r.g); for (const sx of [-1.55, 1.55]) box(.05, 1.7, .05, rail, x + sx, .85, z, r.g); box(3.3, .05, .6, rail, x, .03, z, r.g);
+      for (let k = 0; k < 9; k++) { const sh = box(.06, .75, .5, mat(cols[(k * 3 + Math.abs(x | 0) + (z | 0)) % cols.length], { roughness: .9 }), x - 1.3 + k * .33, 1.25, z, r.g); sh.rotation.y = (k % 2 - .5) * .15; } addBoxC('cloth', r.base.x + x, r.base.z + z, 1.7, .4); }
+    // shelves with shoes + caps on the back wall
+    for (const x of [-8, 8]) { box(5, .06, .5, mat('#2a2a2a'), x, 1.2, -8.6, r.g); box(5, .06, .5, mat('#2a2a2a'), x, 2, -8.6, r.g); for (let k = 0; k < 6; k++) { box(.3, .14, .5, mat(cols[k]), x - 2 + k * .8, 1.3, -8.6, r.g); const cp = new THREE.Mesh(new THREE.SphereGeometry(.15, 12, 8, 0, 7, 0, 1.6), mat(cols[(k + 4) % cols.length])); cp.position.set(x - 2 + k * .8, 2.05, -8.6); r.g.add(cp); } }
+    // mannequins wearing the outfits
+    [['street', -4.5], ['leder', -1.5], ['miami', 1.5], ['sommer', 4.5]].forEach(([sk, x]) => { box(1, .3, 1, mat('#f4f4f4', { roughness: .3 }), x, .15, -5.5, r.g); const n = npcAt(r, x, -5.5, 0, 'idle'); n.root.position.y = .3; n.setLook?.(sk, false); n.mixer?.update(.01); n.play('idle', 0); addBoxC('cloth', r.base.x + x, r.base.z - 5.5, .55, .55); });
+    // mirror wall + changing booths
+    const mirror = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), new THREE.MeshStandardMaterial({ color: '#cfe0ea', metalness: .95, roughness: .04 })); mirror.position.set(-12.95, 1.8, -2); mirror.rotation.y = Math.PI / 2; r.g.add(mirror);
+    for (const z of [4, 6.5]) { box(.06, 2.6, 2.2, mat('#1b1b1b'), 12.9, 1.3, z, r.g); const cur = box(.05, 2.3, 2.1, mat('#7a1020', { roughness: 1 }), 11, 1.35, z, r.g); box(2, .05, .05, rail, 12, 2.55, z - 1.1, r.g); }
+    // counter with cashier
+    rb(r, 4, 1.05, 1, mat('#111', { roughness: .3 }), 6, .52, -6.8); box(4.1, .05, 1.1, mat('#e0b23c', { metalness: 1, roughness: .25 }), 6, 1.07, -6.8, r.g); npcAt(r, 6, -7.7, 0, 'idle', '#f4f4f4');
+    interacts.push({ loc: 'cloth', pos: at(r, -9, 0), r: 3, label: 'Outfits anprobieren & kaufen', fn: clothMenu });
+    interacts.push({ loc: 'cloth', pos: at(r, 9, 0), r: 3, label: 'Outfits anprobieren & kaufen', fn: clothMenu });
+    interacts.push({ loc: 'cloth', pos: at(r, 6, -5.6), r: 2.4, label: 'Accessoires (Brille, Cap, Kette, Hut)', fn: accMenu });
+    interacts.push({ loc: 'cloth', pos: at(r, 11.5, 5.2), r: 2.2, label: 'Umkleide: Outfit wechseln', fn: clothMenu });
+  }
+  // ---- IRON MOTORS showroom
+  { const r = room('autohaus', 20, 44, 28, 9, new THREE.MeshPhysicalMaterial({ map: tileTex('#d9dce1', '#c4c8ce', [11, 7]), roughness: .14, clearcoat: .8 }), new THREE.MeshStandardMaterial({ color: '#c9ced5', side: THREE.BackSide, roughness: .9 }), [[0, 8, -4, '#ffffff', 55], [-13, 7, 2, '#fff4e0', 30], [13, 7, 2, '#fff4e0', 30]]);
+    r.soft = .26;
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(40, 5.5), new THREE.MeshBasicMaterial({ map: canvasTex(512, 128, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#9fd3ff'); gr.addColorStop(.7, '#e8f3ff'); gr.addColorStop(1, '#bfc6cc'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(40,50,60,.5)'; for (let x = 0; x < w; x += 64) g.fillRect(x, 0, 3, h); }), toneMapped: false })); win.position.set(0, 4, 13.9); win.rotation.y = Math.PI; r.g.add(win);
+    const sg = new THREE.Mesh(new THREE.PlaneGeometry(12, 2.4), new THREE.MeshBasicMaterial({ map: signTex('IRON MOTORS', 'Dream Cars · Neon City', '#0f1115', '#ff6a00', true), toneMapped: false })); sg.position.set(0, 6.6, -13.9); r.g.add(sg);
+    // turntable with the star car
+    const tt = new THREE.Group(); tt.position.set(0, 0, -4); r.g.add(tt); cyl(5, 5, .25, new THREE.MeshPhysicalMaterial({ color: '#1a1c20', metalness: .7, roughness: .15, clearcoat: 1 }), 0, .125, 0, tt, 48); const ring = new THREE.Mesh(new THREE.TorusGeometry(5.02, .05, 8, 64), neonM('#ff6a00')); ring.rotation.x = Math.PI / 2; ring.position.y = .2; tt.add(ring);
+    const star = makeKart('#ff6a00'); star.position.y = .25; tt.add(star); dealerFx.turn = tt; addBoxC('autohaus', r.base.x, r.base.z - 4, 3.6, 3.6);
+    for (const [x, z, k, col, yaw] of [[-14, -6, 'sports', '#1e3a8a', .7], [14, -6, 'sedan', '#eceae4', -.7], [-14, 5, 'kart', '#c9a227', .9], [14, 5, 'sports', '#b3121b', -.9]]) {
+      box(6.5, .15, 8, mat('#2a2d33', { roughness: .3, metalness: .4 }), x, .075, z, r.g); const m = buildCarModel(k, col); m.position.set(x, .15, z); m.rotation.y = yaw; r.g.add(m); addBoxC('autohaus', r.base.x + x, r.base.z + z, 2.6, 2.6);
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(2.4, .9), new THREE.MeshBasicMaterial({ map: signTex(CAR_SHOP[k][0], fmt(CAR_SHOP[k][1]), '#0f1115', '#ffffff'), toneMapped: false })); pl.position.set(x + (x < 0 ? 3.4 : -3.4), 1.3, z + 3); r.g.add(pl); cyl(.04, .04, 1.3, mat('#999', { metalness: 1 }), x + (x < 0 ? 3.4 : -3.4), .65, z + 3, r.g, 6);
+      interacts.push({ loc: 'autohaus', pos: at(r, x + (x < 0 ? 3.4 : -3.4), z + 3.8), r: 2.4, label: `${CAR_SHOP[k][0]} kaufen (${fmt(CAR_SHOP[k][1])})`, fn: () => carBuyMenu(k) }); }
+    interacts.push({ loc: 'autohaus', pos: at(r, 0, 1.8), r: 3, label: 'Iron Kart Sport 3000 kaufen (75.000 €)', fn: () => carBuyMenu('kart') });
+    // sales desk
+    rb(r, 5, 1.05, 1.2, mat('#0f1115', { roughness: .25 }), 0, .52, 9); box(5.1, .05, 1.3, neonM('#ff6a00'), 0, 1.07, 9, r.g); npcAt(r, 0, 9.9, Math.PI, 'idle', '#1d3557');
+    interacts.push({ loc: 'autohaus', pos: at(r, 0, 7.8), r: 2.4, label: 'Beratung: meine Autos & Tuning', fn: () => openMenu('IRON MOTORS – Beratung', 'Deine Autos. Tuning machst du draußen auf der orangen Fläche.', [
+      ...Object.keys(CAR_SHOP).filter(k => ownedCars.includes(k) || net.admin).map(k => [`${CAR_SHOP[k][0]} ausparken`, 0, () => buyCar(k, cars[0].kind === k ? cars[0].color : CAR_COLORS[0][1])]),
+      ['ℹ️ So funktioniert Tuning', 0, () => toast('Fahr mit deinem Auto auf die orange TUNING-Fläche vor dem Autohaus und drück E.', '#ff6a00')]]) });
+  }
+  // ---- outside: tuning pad + pylon
+  { const d = shopDoors.autohaus, n = d.n, side = new V3(n.z, 0, -n.x); const p = d.pos.clone().addScaledVector(side, 14).addScaledVector(n, 3);
+    const pad = new THREE.Mesh(new THREE.PlaneGeometry(9, 6), new THREE.MeshStandardMaterial({ map: signTex('TUNING', 'IRON MOTORS · E drücken', '#1a0d00', '#ff6a00', true), emissive: '#ffffff', emissiveIntensity: .35, roughness: .5 })); pad.material.emissiveMap = pad.material.map; pad.rotation.order = 'YXZ'; pad.rotation.y = Math.atan2(n.x, n.z) + Math.PI; pad.rotation.x = -Math.PI / 2; pad.position.set(p.x, .17, p.z); world.add(pad);
+    for (const s of [-1, 1]) { const q = p.clone().addScaledVector(side, s * 4.8); cyl(.14, .14, 4.8, mat('#ff6a00', { metalness: .4 }), q.x, 2.4, q.z, world, 10); addBoxC('out', q.x, q.z, .25, .25); }
+    const beam = box(9.8, .45, .45, neonM('#ff6a00'), p.x, 4.8, p.z, world); beam.rotation.y = Math.atan2(-side.z, side.x);
+    TUNE_PADS.push(p); interacts.push({ loc: 'out', pos: p, r: 4.6, car: true, label: '🔧 Tuning-Werkstatt', fn: tuneMenu });
+  }
+}
+function updateDealer(dt) {
+  if (dealerFx.turn && player.loc === 'autohaus') dealerFx.turn.rotation.y += dt * .25;
+  // nitro flame on my car
+  const c = cars[playerCarIdx]; const fl = c?.model?.userData.flame; if (fl) { fl.visible = !!c.nitroOn; if (fl.visible) fl.scale.setScalar(.8 + Math.random() * .5); }
+}
 
 // ---------------------------------------------------------------- pedestrians
 const peds = [];
@@ -2518,7 +2748,7 @@ function openMenu(title, sub, items) {
 function choose(k) {
   const el = $('menu'); if (k === 'x') return closeMenu();
   const it = el._items[+k]; if (!it) return;
-  if (it[1] && !pay(it[1])) return;
+  if (it[1] && !(it[3] === 'card' ? payAny(it[1]) : pay(it[1]))) return;
   closeMenu(); it[2](); updateHUD();
 }
 function closeMenu() { menuOpen = false; $('menu').style.display = 'none'; }
@@ -2697,7 +2927,7 @@ function enterShop(id) {
   if (SHOP_HOURS[id] && !isOpenH(SHOP_HOURS[id]) && !net.admin) return toast(`🔒 Geschlossen. Öffnungszeiten: ${hoursTxt(SHOP_HOURS[id])} Uhr.`, '#ffb347');
   fade(() => {
     applyLocation(id); player.pos.copy(r.spawn); player.yaw = Math.PI; camYaw = player.yaw;
-    toast(({ gym: 'Willkommen im Power Gym', disco: 'Willkommen im Neon Club', kiosk: 'Kiosk 24 – immer offen', bank: 'Stadtbank – Guten Tag!', tanke: 'TANKE-Shop', villa: 'Willkommen in der Chefvilla, Chef!', vip: '⭐ Willkommen in der VIP-Lounge, 42. Etage', own: '🏝️ Willkommen zu Hause in der Iron Villa!', burger: '🍔 Willkommen bei Neon Burger!', doener: '🥙 Iron Döner – mit alles?', gold: '🍽️ Willkommen in der Neon Goldenen Mahlzeit. Bitte nehmen Sie Platz.', bar1: '🍺 Hafenbar', bar2: '🍸 Skyline Bar', bar3: '🥂 Neon Lounge', sauna1: '♨️ Finnische Sauna – 90 °C', sauna2: '♨️ Bio-Sauna – 60 °C', steam: '💨 Dampfbad' })[id] || '');
+    toast(({ gym: 'Willkommen im Power Gym', disco: 'Willkommen im Neon Club', kiosk: 'Kiosk 24 – immer offen', bank: 'Stadtbank – Guten Tag!', tanke: 'TANKE-Shop', villa: 'Willkommen in der Chefvilla, Chef!', vip: '⭐ Willkommen in der VIP-Lounge, 42. Etage', own: '🏝️ Willkommen zu Hause in der Iron Villa!', burger: '🍔 Willkommen bei Neon Burger!', doener: '🥙 Iron Döner – mit alles?', gold: '🍽️ Willkommen in der Neon Goldenen Mahlzeit. Bitte nehmen Sie Platz.', bar1: '🍺 Hafenbar', bar2: '🍸 Skyline Bar', bar3: '🥂 Neon Lounge', sauna1: '♨️ Finnische Sauna – 90 °C', sauna2: '♨️ Bio-Sauna – 60 °C', steam: '💨 Dampfbad' })[id] || SHOP_WELCOME[id] || '');
   });
 }
 function exitShop() {
@@ -2730,9 +2960,9 @@ const net = { room: null, user: null, admin: false, myId: null, myPeer: null, re
 const frozenMe = () => net.state.frozen && !net.admin;
 let ownSkin = 'normal'; try { const v = localStorage.getItem('inc-skin'); if (SKINS[v]) ownSkin = v; } catch (e) { }
 const mySkin = () => { const k = (net.admin ? ownSkin : net.state.skin) || ownSkin; return hasSkin(k) || (k === net.state.skin && !net.admin) ? k : 'normal'; };
-function rebuildPlayer() { const old = player.ch, vis = old.root.visible; scene.remove(old.root); player.ch = makeCharacter(null, Math.random, myGender, !!SKINS[mySkin()]?.suit); player.ch.player = true; player.ch.root.visible = vis; player.ch.play('idle'); player.ch.setLook(mySkin(), frozenMe()); player.ch.setScarf(myScarf && hasScarf()); }
-const SKIN_PRICE = { normal: 0, sportler: 50, polizei: 100, anzug: 150, astronaut: 250, neon: 400, gold: 1000 };
-let owned = ['normal']; try { const v = JSON.parse(localStorage.getItem('inc-owned') || '[]'); if (Array.isArray(v)) owned = [...new Set(['normal', ...v.filter(k => SKINS[k] || k === 'scarf')])]; } catch (e) { }
+function rebuildPlayer() { const old = player.ch, vis = old.root.visible; scene.remove(old.root); player.ch = makeCharacter(null, Math.random, myGender, !!SKINS[mySkin()]?.suit); player.ch.player = true; player.ch.root.visible = vis; player.ch.play('idle'); player.ch.setLook(mySkin(), frozenMe()); player.ch.setScarf(myScarf && hasScarf()); setAccOn(player.ch, accStr()); }
+const SKIN_PRICE = { normal: 0, sportler: 50, polizei: 100, anzug: 150, astronaut: 250, neon: 400, gold: 1000, street: 80, sommer: 120, leder: 300, trainer: 150, miami: 450, rapper: 600, camo: 200 };
+let owned = ['normal']; try { const v = JSON.parse(localStorage.getItem('inc-owned') || '[]'); if (Array.isArray(v)) owned = [...new Set(['normal', ...v.filter(k => SKINS[k] || k === 'scarf' || /^acc_[gckh]$/.test(k))])]; } catch (e) { }
 const isChef = () => net.admin && !net.coAdmin;
 const hasSkin = k => SKINS[k]?.chef ? isChef() : (net.admin || owned.includes(k) || !SKIN_PRICE[k]);
 let myScarf = false; try { myScarf = localStorage.getItem('inc-scarf') === '1'; } catch (e) { }
@@ -2969,11 +3199,9 @@ function makeTag(text) {
   const t = canvasTex(256, 64, (g) => { g.fillStyle = 'rgba(10,8,25,.65)'; g.beginPath(); g.roundRect(4, 8, 248, 48, 14); g.fill(); g.fillStyle = '#fff'; g.font = '600 30px "Barlow Semi Condensed", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 33); });
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); sp.scale.set(2.2, .55, 1); sp.position.y = 2.35; sp.renderOrder = 10; return sp;
 }
-function ensureRemoteCar(r, color, pk) {
-  const key = color + (pk ? 'P' : ''); if (r.car.key === key) return; r.car.key = key; r.car.color = color; r.car.pickup = !!pk;
-  r.car.g.clear(); const m = pk ? makePickup(color || '#888') : makeSports(color || '#888'); r.car.g.add(m); r.car.model = m;
-  r.car.wheels = {}; ['wheel-front-left', 'wheel-front-right', 'wheel-back-left', 'wheel-back-right'].forEach(n => { const w = m.getObjectByName(n); if (w) { w.rotation.order = 'YXZ'; r.car.wheels[n] = w; } });
-  r.car.spin = 0;
+function ensureRemoteCar(r, color, pk, cm, tu) {
+  const kind = pk ? 'pickup' : CAR_SHOP[cm] ? cm : 'sports', t2 = typeof tu === 'string' ? tu.slice(0, 7) : ''; const key = color + kind + t2; if (r.car.key === key) return; r.car.key = key;
+  r.car.tune = tuneFromStr(t2); r.car.g.clear(); r.car.model = null; setCarModel(r.car, kind, color || '#888'); r.car.spin = 0;
 }
 function updateNet(dt) {
   // remote players: smooth towards their latest presence
@@ -2986,9 +3214,9 @@ function updateNet(dt) {
     r.ch.root.rotation.y += angDiff(r.ch.root.rotation.y, +s2.yaw || 0) * k;
     const wantSuit = !!SKINS[s2.sk]?.suit;
     if (((s2.gd === 'f' || s2.gd === 'm') && r.gd !== s2.gd) || wantSuit !== !!r.ch.suit) { if (s2.gd === 'f' || s2.gd === 'm') r.gd = s2.gd; const vis = r.ch.root.visible, pos = r.ch.root.position.clone(); scene.remove(r.ch.root); r.ch = makeCharacter(null, hashRng(r.seed || r.peer), r.gd, wantSuit); r.ch.root.position.copy(pos); r.ch.root.visible = vis; if (r.tag) r.ch.root.add(r.tag); }
-    r.ch.setLook(SKINS[s2.sk] ? s2.sk : 'normal', !!s2.ice); r.ch.setScarf(!!s2.sc); r.ch.play(['idle', 'walk', 'jump', 'dance', 'swim'].includes(s2.a) ? s2.a : 'idle', clamp(+s2.ts || 1, -3, 3)); { const po = Array.isArray(s2.po) ? s2.po : []; r.ch.setPose?.(POSES[po[0]] ? po[0] : null, ACTS[po[1]] ? po[1] : null, HOLD_ITEMS.includes(po[2]) ? po[2] : null); } if (!s2.ice) r.ch.mixer.update(dt); puffCheck(r.ch);
+    r.ch.setLook(SKINS[s2.sk] ? s2.sk : 'normal', !!s2.ice); r.ch.setScarf(!!s2.sc); setAccOn(r.ch, typeof s2.ac === 'string' ? s2.ac.slice(0, 4) : ''); r.ch.play(['idle', 'walk', 'jump', 'dance', 'swim'].includes(s2.a) ? s2.a : 'idle', clamp(+s2.ts || 1, -3, 3)); { const po = Array.isArray(s2.po) ? s2.po : []; r.ch.setPose?.(POSES[po[0]] ? po[0] : null, ACTS[po[1]] ? po[1] : null, HOLD_ITEMS.includes(po[2]) ? po[2] : null); } if (!s2.ice) r.ch.mixer.update(dt); puffCheck(r.ch);
     if (Array.isArray(s2.c)) {
-      const [cx, cy, cz, ch2, st] = s2.c.map(Number); ensureRemoteCar(r, typeof s2.col === 'string' && /^#[0-9a-f]{6}$/i.test(s2.col) ? s2.col : '#888', !!s2.pk);
+      const [cx, cy, cz, ch2, st] = s2.c.map(Number); ensureRemoteCar(r, typeof s2.col === 'string' && /^#[0-9a-f]{6}$/i.test(s2.col) ? s2.col : '#888', !!s2.pk, s2.cm, s2.tu);
       if ([cx, cz, ch2].every(Number.isFinite)) {
         const car = r.car; const old = car.pos.clone(); car.pos.lerp(_t.set(cx, 0, cz), k); car.heading += angDiff(car.heading, ch2) * k;
         car.g.position.set(car.pos.x, cy || 0, car.pos.z); car.g.rotation.y = car.heading; car.g.visible = s2.l === 'out';
@@ -3001,7 +3229,7 @@ function updateNet(dt) {
   net.sendT += dt; if (!net.room || net.kicked || net.sendT < .08) return; net.sendT = 0;
   const pc = cars[playerCarIdx], me = player; const r2 = v => Math.round(v * 100) / 100;
   const pos = me.mode === 'car' ? pc.pos : me.pos;
-  net.room.presence({ s: { p: [r2(pos.x), r2(me.mode === 'car' ? pc.y : me.y), r2(pos.z)], yaw: r2(me.mode === 'car' ? pc.heading : me.yaw), m: me.mode, l: me.loc, a: me.ch.anim, ts: r2(me.ch.ts || 1), c: [r2(pc.pos.x), r2(pc.y), r2(pc.pos.z), r2(pc.heading), r2(pc.steer)], col: pc.color, pk: !!pc.pickup, sk: mySkin(), ice: frozenMe(), gd: myGender, sc: myScarf && hasScarf() ? 1 : 0, u: MY_UID, po: me.mode === 'foot' && (me.seat || me.consume) ? [me.seat ? me.seat.pose : '', me.consume ? me.consume.act : '', me.consume ? me.consume.item : ''] : 0 }, nick: net.peerMode ? net.nick : undefined }).then(() => { net.sent = (net.sent || 0) + 1; if (net.presErr) { net.presErr = ''; updateNetUI(); } }).catch(e => { if (net.presErr !== e.code) { net.presErr = e.code || 'Fehler'; updateNetUI(); } });
+  net.room.presence({ s: { p: [r2(pos.x), r2(me.mode === 'car' ? pc.y : me.y), r2(pos.z)], yaw: r2(me.mode === 'car' ? pc.heading : me.yaw), m: me.mode, l: me.loc, a: me.ch.anim, ts: r2(me.ch.ts || 1), c: [r2(pc.pos.x), r2(pc.y), r2(pc.pos.z), r2(pc.heading), r2(pc.steer)], col: pc.color, pk: !!pc.pickup, cm: pc.kind, tu: tuneStr(pc), ac: accStr(), sk: mySkin(), ice: frozenMe(), gd: myGender, sc: myScarf && hasScarf() ? 1 : 0, u: MY_UID, po: me.mode === 'foot' && (me.seat || me.consume) ? [me.seat ? me.seat.pose : '', me.consume ? me.consume.act : '', me.consume ? me.consume.item : ''] : 0 }, nick: net.peerMode ? net.nick : undefined }).then(() => { net.sent = (net.sent || 0) + 1; if (net.presErr) { net.presErr = ''; updateNetUI(); } }).catch(e => { if (net.presErr !== e.code) { net.presErr = e.code || 'Fehler'; updateNetUI(); } });
 }
 function applyAdminState(d) {
   if (!d || typeof d !== 'object') return;
@@ -3494,7 +3722,7 @@ skid.count = 0; skid.frustumCulled = false; scene.add(skid); let skidI = 0; cons
 function addSkid(x, y, z, yaw) { _o.position.set(x, y + .03, z); _o.rotation.set(-Math.PI / 2, 0, yaw); _o.updateMatrix(); skid.setMatrixAt(skidI, _o.matrix); skidI = (skidI + 1) % SKID_N; skid.count = Math.min(SKID_N, skid.count + 1); skid.instanceMatrix.needsUpdate = true; }
 const smokeTex = canvasTex(64, 64, (g, w) => { const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); });
 const smoke = []; for (let k = 0; k < 60; k++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false, opacity: 0, color: '#e8e2dc' })); s.visible = false; scene.add(s); smoke.push({ s, life: 0 }); }
-let smokeI = 0; function puff(p) { const o = smoke[smokeI++ % smoke.length]; o.s.position.copy(p).add(new V3((Math.random() - .5) * .5, .3, (Math.random() - .5) * .5)); o.life = 1; o.s.visible = true; o.v = new V3((Math.random() - .5), 1.2, (Math.random() - .5)); }
+let smokeI = 0; function puff(p, col) { const o = smoke[smokeI++ % smoke.length]; o.s.material.color.set(col || '#e8e2dc'); o.s.position.copy(p).add(new V3((Math.random() - .5) * .5, .3, (Math.random() - .5) * .5)); o.life = 1; o.s.visible = true; o.v = new V3((Math.random() - .5), 1.2, (Math.random() - .5)); }
 
 // ---------------------------------------------------------------- simulation
 const _f = new V3(), _r = new V3(), _t = new V3();
@@ -3503,7 +3731,8 @@ function updateCar(c, dt, input) {
   const h = c.heading; _f.set(Math.sin(h), 0, Math.cos(h)); _r.set(Math.cos(h), 0, -Math.sin(h)); // _r: car's left in our convention
   let vF = c.vel.dot(_f), vR = c.vel.dot(_r);
   const hb = input.hand, gas = input.up && c.fuel > 0, brk = input.down;
-  const wint = isWinter() && c.pos.x < 900, ACC = (16 + stats.stamina * .02) * (wint ? .7 : 1), MAXF = c.pickup ? 46 : 42, MAXR = 12; const px = c.pos.x, pz = c.pos.z;
+  const wint = isWinter() && c.pos.x < 900, tn = c.tune || {}, pw = 1 + (tn.e || 0) * .08 + (c.kind === 'kart' ? .22 : 0); c.nitro = Math.min(1, (c.nitro ?? 1) + dt * .05); c.nitroOn = !!(tn.n && input.nitro && gas && c.nitro > .02); if (c.nitroOn) c.nitro -= dt / 3;
+  const ACC = (16 + stats.stamina * .02) * (wint ? .7 : 1) * pw * (tn.tb ? 1.18 : 1) * (c.nitroOn ? 1.9 : 1), MAXF = (c.pickup ? 46 : 42) * pw * (c.nitroOn ? 1.3 : 1), MAXR = 12; const px = c.pos.x, pz = c.pos.z;
   if (gas) { if (vF < -.5) vF += 30 * dt; else vF += ACC * (1 - Math.max(0, vF) / MAXF) * dt; }
   if (brk) { if (vF > .5) vF -= 32 * dt; else vF = Math.max(-MAXR, vF - 10 * dt); }
   if (!gas && !brk) vF -= Math.sign(vF) * Math.min(Math.abs(vF), (6 + Math.abs(vF) * .12) * dt); // engine braking: rolls out by itself
@@ -3544,7 +3773,7 @@ function updateCar(c, dt, input) {
   c.y = damp(c.y, groundY(c.pos.x, c.pos.z, 'out'), 14, dt);
   // effects
   if (c.drift > 3.5 && c.vel.length() > 6) {
-    for (const sx of [-.8, .8]) { const p = c.pos.clone().addScaledVector(_f, -1.3).addScaledVector(_r, sx); if (Math.random() < .5) puff(p); addSkid(p.x, c.y, p.z, c.heading); }
+    for (const sx of [-.8, .8]) { const p = c.pos.clone().addScaledVector(_f, -1.3).addScaledVector(_r, sx); if (Math.random() < .5) puff(p, c.tune?.sm); addSkid(p.x, c.y, p.z, c.heading); }
   }
   c.spin += vF * dt / .5;
   c.lastVF = vF;
@@ -3972,7 +4201,7 @@ function step(dt) {
   // player car
   const pc = cars[playerCarIdx];
   const driving = me.mode === 'car' && !menuOpen && !action && !frozenMe();
-  const inp = driving ? { up: K('w', 'arrowup'), down: K('s', 'arrowdown'), left: K('a', 'arrowleft'), right: K('d', 'arrowright'), hand: K(' ') } : { hand: me.mode === 'car' };
+  const inp = driving ? { up: K('w', 'arrowup'), down: K('s', 'arrowdown'), left: K('a', 'arrowleft'), right: K('d', 'arrowright'), hand: K(' '), nitro: K('shift', 'ShiftLeft') } : { hand: me.mode === 'car' };
   if (me.mode === 'car') knockProps(pc, dt); else knockProps({ vel: new V3(), pos: me.pos, heading: 0 }, dt);
   for (const c of cars) if (!c.traffic) { if (c === pc && me.mode === 'car') updateCar(c, dt, inp); else if (c.vel.lengthSq() > .01) updateCar(c, dt, { hand: true }); }
   if (!net.state.frozen) for (const c of traffic) updateTraffic(c, dt);
@@ -3984,12 +4213,12 @@ function step(dt) {
   if (ride) updateRide(dt); else if (mini) me.ch.play('idle'); else if (me.mode === 'foot') updateFoot(dt);
   else { me.pos.copy(pc.pos); }
   if (me.mode !== 'foot' && me.seat) standUp(); if (me.mode !== 'foot' && me.consume) me.consume = null;
-  updateConsume(dt); updateOwner(dt); updateSpa(dt); updateFood(dt); updatePuffs(dt); puffCheck(me.ch);
+  updateConsume(dt); updateOwner(dt); updateSpa(dt); updateFood(dt); updateDealer(dt); updatePuffs(dt); puffCheck(me.ch);
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
   if (!net.state.frozen) { updatePeds(dt); for (const n of roomNPCs) n.mixer.update(dt); }
   updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
   if (!!SKINS[mySkin()]?.suit !== !!me.ch.suit && (REAL.m.length + REAL.f.length)) rebuildPlayer();
-  player.ch.setLook(mySkin(), frozenMe()); player.ch.setScarf(myScarf && hasScarf());
+  player.ch.setLook(mySkin(), frozenMe()); player.ch.setScarf(myScarf && hasScarf()); setAccOn(player.ch, accStr());
   if (coins.length) { const p = me.mode === 'car' ? pc.pos : me.pos; const t2 = performance.now() / 1000;
     for (let k = coins.length - 1; k >= 0; k--) { const c = coins[k]; c.rotation.y = t2 * 2.5 + k; c.position.y = 1.2 + Math.sin(t2 * 3 + k) * .2;
       if (me.loc === 'out' && Math.hypot(p.x - c.position.x, p.z - c.position.z) < (me.mode === 'car' ? 2.8 : 1.6) && Math.abs((me.mode === 'car' ? pc.y : me.y) - c.position.y) < 3) { scene.remove(c); coins.splice(k, 1); stats.cash += 25; toast(`+25 € Goldmünze · noch ${coins.length}`, '#ffcf33'); ding(); } } }
@@ -4044,6 +4273,7 @@ async function boot() {
   buildWorld();
   buildInteriors();
   foodRooms();
+  p9Rooms();
   buildJail();
   buildSea();
   buildFunPark();
@@ -4058,6 +4288,7 @@ async function boot() {
   makeCar('car_purple', '#1e3a8a', S + 8 + 3.5, S + 30, 0).fuel = 50;
   makeCar('car_green', '#e9e9e9', -2 * S + 3.5, -S + 20, Math.PI).fuel = 30;
   { const pk = makeCar('pickup', '#101318', 700, 26, -Math.PI / 2); pk.pickup = true; pk.fuel = 60; }
+  loadMyCar();
   spawnTraffic(Q.traffic);
   spawnPeds(Q.peds);
   optimizeScene();
@@ -4068,7 +4299,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
