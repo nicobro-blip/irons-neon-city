@@ -517,7 +517,7 @@ function buildShop(shop, i, j) {
   addBoxC('out', row.x, row.z, hx, hz);
   const door = row.clone().addScaledVector(n, D / 2 + 2.2);
   shopDoors[shop.id] = { pos: door, n };
-  interacts.push({ loc: 'out', pos: door, r: 2.6, label: shop.id === 'vip' ? 'Fahrstuhl zur VIP-Lounge (nur VIPs)' : `${shop.name} betreten`, fn: () => shop.id === 'vip' ? vipEnter() : enterShop(shop.id) });
+  interacts.push({ loc: 'out', door: true, dr: 2.1, dir: n.clone().negate(), pos: door, r: 2.6, label: shop.id === 'vip' ? 'Fahrstuhl zur VIP-Lounge (nur VIPs)' : `${shop.name} betreten`, fn: () => shop.id === 'vip' ? vipEnter() : enterShop(shop.id) });
 }
 
 const pumps = [];
@@ -557,7 +557,7 @@ function buildGasStation(i, j) {
   addBoxC('out', cx, cz + 13, W / 2, D / 2);
   const door = new V3(cx, 0, cz + 13 - D / 2 - 2.2);
   shopDoors.tanke = { pos: door, n: new V3(0, 0, -1) };
-  interacts.push({ loc: 'out', pos: door, r: 2.6, label: 'TANKE-Shop betreten', fn: () => enterShop('tanke') });
+  interacts.push({ loc: 'out', door: true, dr: 2.1, dir: new V3(0, 0, 1), pos: door, r: 2.6, label: 'TANKE-Shop betreten', fn: () => enterShop('tanke') });
   // price pylon
   const pyl = new THREE.Group(); pyl.position.set(cx + 18, .15, cz - 19); world.add(pyl);
   box(.5, 7, .5, mat('#999'), 0, 3.5, 0, pyl);
@@ -667,7 +667,7 @@ function room(id, idx, W, D, H, floorMat, wallMat, lights, noExit) {
   const door = new THREE.Mesh(new THREE.PlaneGeometry(3, 3.6), mat('#9fd8ff', { emissive: '#bfe8ff', emissiveIntensity: .6 })); door.position.set(0, 1.8, D / 2 - .05); door.rotation.y = Math.PI; g.add(door);
   const r = { id, base, W, D, H, g, lights, spawn: base.clone().add(new V3(0, 0, D / 2 - 3.2)) };
   rooms[id] = r; colliders[id] = [];
-  if (!noExit) interacts.push({ loc: id, pos: base.clone().add(new V3(0, 0, D / 2 - 1)), r: 2.2, label: 'Laden verlassen', fn: exitShop });
+  if (!noExit) interacts.push({ loc: id, door: true, dir: new V3(0, 0, 1), pos: base.clone().add(new V3(0, 0, D / 2 - 1)), r: 2.2, label: 'Laden verlassen', fn: exitShop });
   return r;
 }
 const rb = (r, w, h, d, m, x, y, z, solid = true) => { const b = box(w, h, d, m, x, y, z, r.g); if (solid) addBoxC(r.id, r.base.x + x, r.base.z + z, w / 2 + .1, d / 2 + .1); return b; };
@@ -848,6 +848,63 @@ function updateTV() {
   if (here && performance.now() - tv.last > 66) { tv.last = performance.now(); drawTV(t); }
   if (tv.on && here && TV_SHOWS[si].kind === 'dj' && t - tv.shout > 35 && window.speechSynthesis && !audio.muted) { tv.shout = t; const u = new SpeechSynthesisUtterance(pick(['Hey Neon City! Hände in die Luft!', 'Hier ist ' + TV_SHOWS[si].name + ', live und rund um die Uhr!', 'Lauter! Ich will euch hören!', 'Der nächste Drop kommt jetzt!'])); u.lang = 'de-DE'; u.pitch = 1.3; u.rate = 1.05; u.volume = .8; speechSynthesis.speak(u); }
 }
+// ---------------------------------------------------------------- sea shader: gerstner-like waves, foam at shores, clean turquoise at the islands, murky harbour water near the city
+const seaU = { uTime: { value: 0 }, uAmp: { value: 1 }, uIce: { value: 0 } };
+function seaShader(m, waves) {
+  seaU.uAmp.value = waves;
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, seaU);
+    sh.vertexShader = 'uniform float uTime, uAmp, uIce;\nvarying vec3 vWp; varying float vH;\n' + sh.vertexShader
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        vec4 wp0 = modelMatrix * vec4(position, 1.0); vec2 P = wp0.xz; float H = 0.0, dx = 0.0, dz = 0.0;
+        float calm = 1.0 - uIce;
+        #define WV(A, KX, KZ, W) { float ph = dot(vec2(KX, KZ), P) + W * uTime; H += A * sin(ph); dx += A * KX * cos(ph); dz += A * KZ * cos(ph); }
+        WV(.32, .045, .021, 1.1) WV(.18, -.03, .062, 1.45) WV(.09, .11, -.07, 2.2) WV(.05, -.16, -.12, 2.9) WV(.025, .26, .19, 3.8)
+        H *= uAmp * calm; dx *= uAmp * calm; dz *= uAmp * calm;
+        objectNormal = normalize(vec3(-dx, dz, 1.0)); vH = H;`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed.z += H; vWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = 'uniform float uTime, uIce;\nvarying vec3 vWp; varying float vH;\n' + `
+      float rectD(vec2 p, vec4 r) { vec2 c = (r.xy + r.zw) * .5, h = (r.zw - r.xy) * .5; vec2 q = abs(p - c) - h; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
+      float hsh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hsh(i), hsh(i + vec2(1, 0)), f.x), mix(hsh(i + vec2(0, 1)), hsh(i + vec2(1, 1)), f.x), f.y); }
+    ` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        vec2 p = vWp.xz;
+        float dIsl = min(min(rectD(p, vec4(${ISL.x0}., ${ISL.z0}., ${ISL.x1}., ${ISL.z1}.)), rectD(p, vec4(${OWN.x0}., ${OWN.z0}., ${OWN.x1}., ${OWN.z1}.))), rectD(p, vec4(${SPA.x0}., ${SPA.z0}., ${SPA.x1}., ${SPA.z1}.)));
+        float dShore = p.x - ${SHORE}.;
+        float shallow = 1.0 - smoothstep(0.0, 38.0, dIsl);
+        float dirty = smoothstep(150.0, 25.0, dShore) * (1.0 - shallow) * (.75 + .25 * vn(p * .05 + uTime * .01));
+        vec3 deep = diffuseColor.rgb, turq = vec3(.05, .6, .62), murk = vec3(.12, .16, .08);
+        vec3 col = mix(deep, turq, shallow * .85);
+        col = mix(col, murk, dirty * .92);
+        float n = vn(p * .35 + vec2(uTime * .3, uTime * .2)) * .6 + vn(p * 1.3 - uTime * .4) * .4;
+        float foamEdge = (1.0 - smoothstep(0.0, 5.5, min(dIsl, dShore))) * smoothstep(.35, .75, n + .25 * sin(uTime * 1.5 + min(dIsl, dShore)));
+        float crest = smoothstep(.48, .62, vH) * smoothstep(.55, .85, n) * .5;
+        float scum = dirty * smoothstep(.62, .8, vn(p * .6 + uTime * .05)) * .5;
+        col = mix(col, vec3(.95, .97, 1.0), clamp(foamEdge + crest * .6, 0.0, 1.0) * (1.0 - uIce));
+        col = mix(col, vec3(.35, .32, .22), scum * (1.0 - uIce));
+        diffuseColor.rgb = mix(col, diffuseColor.rgb, uIce);
+      }`).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      { vec2 p = vWp.xz; float dirty = smoothstep(150.0, 25.0, p.x - ${SHORE}.); roughnessFactor = mix(roughnessFactor, roughnessFactor + .38, dirty * (1.0 - uIce)); }`);
+  };
+  m.customProgramCacheKey = () => 'sea' + waves;
+}
+function waveH(x, z) { // CPU copy of the waves (for floating objects)
+  if (!seaU.uAmp.value || seaU.uIce.value) return 0; const t = seaU.uTime.value; let H = 0;
+  for (const [A, kx, kz, w] of [[.32, .045, .021, 1.1], [.18, -.03, .062, 1.45], [.09, .11, -.07, 2.2], [.05, -.16, -.12, 2.9], [.025, .26, .19, 3.8]]) H += A * Math.sin(kx * x + kz * z + w * t);
+  return H;
+}
+let trash = null;
+function buildFloatingTrash(sea) { // bottles, cans and bags drifting in the murky harbour water
+  if (!Q.photo) return; const geo = [new THREE.CylinderGeometry(.06, .06, .3, 8), new THREE.CylinderGeometry(.05, .05, .14, 8), new THREE.BoxGeometry(.35, .04, .3)];
+  const cols = ['#2d6a4f', '#c8102e', '#e8e8e8', '#7a5b3a', '#3d7ab8']; trash = [];
+  const rr = hashRng('trash');
+  for (let k = 0; k < 70; k++) { const m = new THREE.Mesh(geo[k % 3], new THREE.MeshStandardMaterial({ color: cols[k % 5], roughness: .5, metalness: k % 3 === 1 ? .7 : 0 })); let x, z; do { x = SHORE + 6 + rr() * 110; z = (rr() - .5) * 700; } while (Math.abs(z) < 14); m.position.set(x, WATER_Y, z); m.rotation.set(Math.PI / 2 * (k % 3 < 2), rr() * 6, 0); m.userData.dyn = true; sea.add(m); trash.push(m); }
+}
+function updateWater(dt) {
+  seaU.uTime.value += dt; seaU.uIce.value = isWinter() ? 1 : 0;
+  if (trash && player.loc === 'out' && camera.position.x > SHORE - 120 && camera.position.x < SHORE + 260) for (const m of trash) { m.position.y = WATER_Y + waveH(m.position.x, m.position.z) + .02; m.position.z += Math.sin(seaU.uTime.value * .1 + m.id) * dt * .05; }
+}
 function buildSea() {
   const sea = new THREE.Group(); sea.name = 'sea'; scene.add(sea);
   // road from the city edge to the shore
@@ -862,8 +919,10 @@ function buildSea() {
   // the sea: deep blue, glossy, reflecting the sky, two scrolling wave layers
   waterN = normalTex(256, [[1, 2, 1.2, 0], [3, -1, .8, 1], [-2, 3, .6, 2], [5, 4, .35, .5], [-6, 2, .3, 3], [9, -7, .18, 1.2]]);
   waterN.repeat.set(90, 160);
-  const wm = new THREE.MeshPhysicalMaterial({ color: '#0d4f6b', roughness: .06, metalness: 0, normalMap: waterN, normalScale: new THREE.Vector2(.55, .55), clearcoat: 1, clearcoatRoughness: .08, envMapIntensity: 1.25, transparent: true, opacity: .93 });
-  water = new THREE.Mesh(new THREE.PlaneGeometry(1500, 2400), wm); water.rotation.x = -Math.PI / 2; water.position.set(SHORE + 750, WATER_Y, 0); water.receiveShadow = true; sea.add(water);
+  const wm = new THREE.MeshPhysicalMaterial({ color: '#0a4560', roughness: .07, metalness: 0, normalMap: waterN, normalScale: new THREE.Vector2(.55, .55), clearcoat: .55, clearcoatRoughness: .12, envMapIntensity: .85, transparent: true, opacity: .95 });
+  const wseg = Q.ao ? [450, 720] : Q.photo ? [300, 480] : [1, 1];
+  water = new THREE.Mesh(new THREE.PlaneGeometry(1500, 2400, wseg[0], wseg[1]), wm); water.rotation.x = -Math.PI / 2; water.position.set(SHORE + 750, WATER_Y, 0); water.receiveShadow = true; water.userData.dyn = true; water.frustumCulled = false; sea.add(water);
+  seaShader(wm, Q.photo ? 1 : 0); buildFloatingTrash(sea);
   const bed = new THREE.Mesh(new THREE.PlaneGeometry(1500, 2400), mat('#3b6f73', { roughness: 1 })); bed.rotation.x = -Math.PI / 2; bed.position.set(SHORE + 750, WATER_Y - 6, 0); sea.add(bed);
   // bridge: deck, sidewalks, railings with lamps, pillars and two suspension towers
   const L = BR_END - SHORE, mid = (SHORE + BR_END) / 2;
@@ -911,7 +970,7 @@ function buildSea() {
   pool.rotation.x = -Math.PI / 2; pool.position.set(VILLA.x + 22, .03, 0); sea.add(pool); box(11, .3, 19, white, VILLA.x + 22, -.1, 0, sea);
   addBoxC('out', VILLA.x, 0, 14, 11);
   const door = new V3(VILLA.x - 16.6, 0, 0); shopDoors.villa = { pos: door, n: new V3(-1, 0, 0) };
-  interacts.push({ loc: 'out', pos: door, r: 3, label: 'Chefvilla betreten (nur Chef & Admins)', fn: () => net.admin ? enterShop('villa') : toast('Die Chefvilla ist nur für den Chef und Admins.', '#ffb347') });
+  interacts.push({ loc: 'out', door: true, dr: 2.2, dir: new V3(1, 0, 0), pos: door, r: 3, label: 'Chefvilla betreten (nur Chef & Admins)', fn: () => net.admin ? enterShop('villa') : toast('Die Chefvilla ist nur für den Chef und Admins.', '#ffb347') });
   // villa interior
   const r = room('villa', 6, 24, 18, 5.5, new THREE.MeshPhysicalMaterial({ color: '#f2efe9', roughness: .15, clearcoat: .6 }), new THREE.MeshStandardMaterial({ color: '#ede6da', side: THREE.BackSide, roughness: .7 }), [[0, 5, 0, '#fff1d6', 60], [-7, 4.5, -4, '#ffd28a', 25], [7, 4.5, -4, '#ffd28a', 25]]);
   rb(r, 6, .9, 2.4, mat('#1d1d1f', { roughness: .5 }), -6, .45, -5); rb(r, 2.4, .9, 2.4, mat('#1d1d1f', { roughness: .5 }), -9.6, .45, -2.8);
@@ -934,7 +993,7 @@ function buildSea() {
 function applyWinter(on) {
   for (const g of groundMats) { g.m.map = on ? g.w : g.map; g.m.bumpMap = on ? null : g.bump; g.m.normalMap = on ? null : g.nor; g.m.roughnessMap = on ? null : g.rough; g.m.needsUpdate = true; }
   if (ROOF) { ROOF.userData.map ||= ROOF.map; ROOF.map = on ? snowTex : ROOF.userData.map; ROOF.needsUpdate = true; }
-  const wm = water.material; wm.color.set(on ? '#d4ecf7' : '#0d4f6b'); wm.roughness = on ? .25 : .06; wm.opacity = on ? 1 : .93; wm.normalScale.set(on ? .08 : .55, on ? .08 : .55);
+  const wm = water.material; wm.color.set(on ? '#d4ecf7' : '#0a4560'); wm.roughness = on ? .25 : .06; wm.opacity = on ? 1 : .93; wm.normalScale.set(on ? .08 : .55, on ? .08 : .55);
   snow.visible = on;
 }
 function updateSea(dt) {
@@ -1235,6 +1294,7 @@ function buildVipLounge() {
 // outside: sand, lawn, palms, infinity pool, sun loungers, fire lounge, helipad, jetty + yacht. inside: living room, minibar,
 // XXL aquarium, XXL cinema, dining table. seats you can sit on, drinks and food you visibly consume.
 const OWN = { x0: 1120, x1: 1380, z0: -480, z1: -280 }, OWNC = new V3(1250, 0, -380);
+const SPA = { x0: 1100, x1: 1400, z0: 280, z1: 500 }, SPAC = new V3(1250, 0, 390); // spa island (open to all)
 const inOwn = (x, z, m = 0) => x >= OWN.x0 - m && x <= OWN.x1 + m && z >= OWN.z0 - m && z <= OWN.z1 + m;
 const ownAccess = () => isChef() || !!net.state.ownOpen;
 const seats = []; // { loc, pos, yaw, pose, label }
@@ -3615,7 +3675,7 @@ function step(dt) {
   updateConsume(dt); updateOwner(dt);
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
   if (!net.state.frozen) { updatePeds(dt); for (const n of roomNPCs) n.mixer.update(dt); }
-  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateIce(); updateSea(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
+  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
   if (!!SKINS[mySkin()]?.suit !== !!me.ch.suit && (REAL.m.length + REAL.f.length)) rebuildPlayer();
   player.ch.setLook(mySkin(), frozenMe()); player.ch.setScarf(myScarf && hasScarf());
   if (coins.length) { const p = me.mode === 'car' ? pc.pos : me.pos; const t2 = performance.now() / 1000;
@@ -3694,7 +3754,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
