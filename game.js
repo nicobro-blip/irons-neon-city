@@ -789,7 +789,7 @@ function shelves(r, x, z, rot, len) {
 // ---------------------------------------------------------------- sea, bridge, island villa, winter
 const SHORE = 262, WATER_Y = -2.4, BR_END = 652, ISL = { x0: 652, x1: 952, z0: -150, z1: 150 }, VILLA = new V3(748, 0, 0);
 const onBridge = (x, z) => x >= SHORE - 1 && x <= BR_END + 1 && Math.abs(z) < 9.2;
-const onIsland = (x, z) => (x >= ISL.x0 && x <= ISL.x1 && z >= ISL.z0 && z <= ISL.z1) || inOwn(x, z) || (x >= SPA.x0 && x <= SPA.x1 && z >= SPA.z0 && z <= SPA.z1);
+const onIsland = (x, z) => (x >= ISL.x0 && x <= ISL.x1 && z >= ISL.z0 && z <= ISL.z1) || inOwn(x, z) || inWald(x, z) || (x >= SPA.x0 && x <= SPA.x1 && z >= SPA.z0 && z <= SPA.z1);
 const isWinter = () => curEvent === 'winter';
 function waterAt(x, z) { return x > SHORE && !onBridge(x, z) && !onIsland(x, z) && !onWalkway(x, z); }
 const wetMats = []; // ground that gets wet and shiny in the rain
@@ -2831,6 +2831,102 @@ function updateSites(dt) {
     s.hook.position.set(reach, -drop, 0); s.cable.position.set(reach, -drop / 2, 0); s.cable.scale.y = drop; }
 }
 
+// ---------------------------------------------------------------- IRONS ZAUBERWALD: original glowing jungle island north of the fun park
+const WALD = { x0: 660, x1: 960, z0: -480, z1: -232 }, WALDC = new V3(810, 0, -356);
+const inWald = (x, z, m = 0) => x >= WALD.x0 - m && x <= WALD.x1 + m && z >= WALD.z0 - m && z <= WALD.z1 + m;
+WALKWAYS.push({ x0: 800, x1: 808, z0: -236, z1: -146 });
+const WALD_BG = new THREE.Color('#061a1e');
+const waldFx = { k: 0, spirits: null, sp: null, tendrils: [], pond: null, falls: null, rocks: [], tree: null };
+function buildWald() {
+  const g = new THREE.Group(); g.name = 'waldisl'; scene.add(g);
+  const iw = WALD.x1 - WALD.x0, idp = WALD.z1 - WALD.z0, cx = WALDC.x, cz = WALDC.z, rng = hashRng('zauberwald');
+  // mossy ground with glowing speckles
+  const moss = canvasTex(512, 512, (c, w, h) => { c.fillStyle = '#10261f'; c.fillRect(0, 0, w, h); for (let k = 0; k < 4000; k++) { c.fillStyle = `hsla(${150 + rng() * 40},45%,${10 + rng() * 14}%,.8)`; c.fillRect(rng() * w, rng() * h, 3 + rng() * 6, 2 + rng() * 4); } }, [iw / 12, idp / 12]);
+  const mossE = canvasTex(512, 512, (c, w, h) => { c.fillStyle = '#000'; c.fillRect(0, 0, w, h); for (let k = 0; k < 900; k++) { c.fillStyle = ['#19e3ff', '#7dffb0', '#b66bff', '#ff4fd8'][k % 4]; c.globalAlpha = .4 + rng() * .6; c.beginPath(); c.arc(rng() * w, rng() * h, .8 + rng() * 1.6, 0, 7); c.fill(); } }, [iw / 12, idp / 12]);
+  box(iw, 8, idp, mat('#1a2a1e', { roughness: 1 }), cx, -4.01, cz, g);
+  const gm = new THREE.MeshStandardMaterial({ map: moss, emissive: '#ffffff', emissiveMap: mossE, emissiveIntensity: .9, roughness: 1 }); const gr = new THREE.Mesh(new THREE.PlaneGeometry(iw, idp), gm); gr.rotation.x = -Math.PI / 2; gr.position.set(cx, .01, cz); gr.receiveShadow = true; g.add(gr);
+  const shelf = new THREE.Mesh(new THREE.PlaneGeometry(iw + 40, idp + 40), new THREE.MeshStandardMaterial({ color: '#1f6a6a', roughness: .9, transparent: true, opacity: .45, depthWrite: false })); shelf.rotation.x = -Math.PI / 2; shelf.position.set(cx, WATER_Y + .02, cz); shelf.renderOrder = 1; g.add(shelf);
+  // bridge of glowing roots from the fun park
+  { const w = WALKWAYS[WALKWAYS.length - 1], x = (w.x0 + w.x1) / 2, z = (w.z0 + w.z1) / 2, D = w.z1 - w.z0; box(8, .5, D, new THREE.MeshStandardMaterial({ map: woodTex('#4a3524', [1, 20]), roughness: .9 }), x, -.2, z, g);
+    for (const s of [-1, 1]) { const rail = box(.25, .25, D, new THREE.MeshStandardMaterial({ color: '#2a1d14', emissive: '#19e3c6', emissiveIntensity: .5 }), x + s * 3.9, .9, z, g); addBox('out', x + s * 4 - .15, x + s * 4 + .15, w.z0, w.z1); for (let k = w.z0; k < w.z1; k += 6) { cyl(.1, .14, 1, mat('#2a1d14'), x + s * 3.9, .45, k, g, 6); cyl(.25, .25, 6, mat('#2a1d14'), x + s * 3.6, -3.4, k, g, 8); } } }
+  // entrance arch
+  { const ax = 804, az = -236; for (const s of [-1, 1]) { const t = cyl(.7, 1.1, 11, mat('#2a1d14', { roughness: .9 }), ax + s * 6, 5.5, az, g, 10); t.rotation.z = s * .12; addBoxC('out', ax + s * 6, az, 1, 1); }
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(6.2, .5, 10, 30, Math.PI), new THREE.MeshStandardMaterial({ color: '#1b2a20', emissive: '#7dffb0', emissiveIntensity: .7 })); arch.position.set(ax, 10, az); g.add(arch);
+    const sm = new THREE.MeshStandardMaterial({ map: signTex('IRONS ZAUBERWALD', 'Leuchtender Urwald · Betreten auf eigene Magie', '#08140f', '#7dffb0', true), emissive: '#ffffff', emissiveIntensity: .9, transparent: true }); sm.emissiveMap = sm.map; const sg = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.25), sm); sg.position.set(ax, 13.6, az + .2); g.add(sg);
+    const back = sg.clone(); back.rotation.y = Math.PI; back.position.z = az - .2; g.add(back); }
+  const MC = {}, cm = (k, f) => MC[k] ||= f(); const glow = (c, i = 1.6) => cm('g' + c + i, () => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: i, roughness: .6 }));
+  const GLOWC = ['#19e3ff', '#7dffb0', '#b66bff', '#ff4fd8', '#5ab8ff'];
+  const bark = new THREE.MeshStandardMaterial({ map: canvasTex(128, 512, (c, w, h) => { c.fillStyle = '#2a1f1a'; c.fillRect(0, 0, w, h); for (let k = 0; k < 60; k++) { c.strokeStyle = `rgba(${rng() < .5 ? '10,8,6' : '70,55,45'},.7)`; c.lineWidth = 2 + rng() * 4; c.beginPath(); const x = rng() * w; c.moveTo(x, 0); c.bezierCurveTo(x + 10, h * .3, x - 10, h * .6, x + 5, h); c.stroke(); } c.strokeStyle = 'rgba(25,227,255,.8)'; c.lineWidth = 2; for (let k = 0; k < 6; k++) { c.beginPath(); const x = rng() * w; c.moveTo(x, rng() * h); c.lineTo(x + (rng() - .5) * 20, rng() * h); c.stroke(); } }, [2, 3]), emissive: '#ffffff', roughness: .95 });
+  bark.emissiveMap = canvasTex(128, 512, (c, w, h) => { c.fillStyle = '#000'; c.fillRect(0, 0, w, h); c.strokeStyle = '#19e3ff'; c.lineWidth = 2; for (let k = 0; k < 6; k++) { c.beginPath(); const x = (k * 37) % w; c.moveTo(x, (k * 91) % h); c.lineTo(x + 8, (k * 91) % h + 120); c.stroke(); } }, [2, 3]); bark.emissiveIntensity = .7;
+  const trees = [], free = (x, z, r) => !(Math.abs(x - 804) < 10 && z > WALD.z1 - 40) && Math.hypot(x - WALDC.x, z - WALDC.z) > r && trees.every(t => Math.hypot(t[0] - x, t[1] - z) > t[2] + 6);
+  // the giant spirit tree in the centre
+  { const T = new THREE.Group(); T.position.copy(WALDC); g.add(T);
+    for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2; const root = cyl(.9, 2.2, 14, bark, Math.cos(a) * 4.5, 3, Math.sin(a) * 4.5, T, 8); root.rotation.z = Math.cos(a) * .5; root.rotation.x = -Math.sin(a) * .5; }
+    cyl(3.2, 5.2, 34, bark, 0, 17, 0, T, 14); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + .3; const br = cyl(.8, 1.6, 16, bark, Math.cos(a) * 5, 34, Math.sin(a) * 5, T, 8); br.rotation.z = Math.cos(a) * .9; br.rotation.x = -Math.sin(a) * .9; }
+    for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2, rr = 9 + (k % 3) * 5; const cap = new THREE.Mesh(new THREE.SphereGeometry(7 + (k % 4), 14, 8), cm('scap' + k % 5, () => new THREE.MeshStandardMaterial({ color: '#0f3a3a', emissive: GLOWC[k % 5], emissiveIntensity: .35, roughness: .8 }))); cap.scale.set(1, .32, 1); cap.position.set(Math.cos(a) * rr, 38 + (k % 4) * 3, Math.sin(a) * rr); T.add(cap); }
+    // glowing hanging tendrils (they sway)
+    const tm = new THREE.MeshBasicMaterial({ color: '#c8a0ff', transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    for (let k = 0; k < (Q.ao ? 48 : 24); k++) { const a = rng() * Math.PI * 2, rr = 6 + rng() * 18, L = 10 + rng() * 18; const te = new THREE.Mesh(new THREE.CylinderGeometry(.05, .12, L, 4), tm); te.geometry.translate(0, -L / 2, 0); const piv = new THREE.Group(); piv.position.set(WALDC.x + Math.cos(a) * rr, 36, WALDC.z + Math.sin(a) * rr); piv.add(te); const tip = new THREE.Mesh(new THREE.SphereGeometry(.35, 8, 6), tm); tip.position.y = -L; piv.add(tip); scene.add(piv); waldFx.tendrils.push({ piv, ph: rng() * 6 }); }
+    addBoxC('out', WALDC.x, WALDC.z, 5.5, 5.5); trees.push([WALDC.x, WALDC.z, 14]);
+    interacts.push({ loc: 'out', pos: WALDC.clone().add(new V3(0, 0, 9)), r: 4, label: '🌳 Am Seelenbaum meditieren', fn: () => { action = { label: 'Meditieren …', t: 0, dur: 4, done: () => { stats.fun = Math.min(100, stats.fun + 15); stats.energy = Math.min(100, stats.energy + 25); drunk = 0; toast('✨ Der Seelenbaum schenkt dir Ruhe. Spaß +15 · Energie +25', '#7dffb0'); spiritBurst(); } }; } }); }
+  // giant glowing trees
+  for (let n = 0, tries = 0; n < 44 && tries < 900; tries++) { const x = WALD.x0 + 12 + rng() * (iw - 24), z = WALD.z0 + 12 + rng() * (idp - 24); if (!free(x, z, 30)) continue; n++;
+    const h = 18 + rng() * 22, r0 = .9 + rng() * 1, T = new THREE.Group(); T.position.set(x, 0, z); g.add(T); const lean = (rng() - .5) * .2;
+    const tr = cyl(r0 * .6, r0 * 1.3, h, bark, 0, h / 2, 0, T, 9); tr.rotation.z = lean; for (let k = 0; k < 4; k++) { const a = k / 4 * Math.PI * 2 + rng(); const rt = cyl(.2, .6, 4, bark, Math.cos(a) * r0 * 1.4, 1.2, Math.sin(a) * r0 * 1.4, T, 6); rt.rotation.z = Math.cos(a) * .7; rt.rotation.x = -Math.sin(a) * .7; }
+    const col = GLOWC[n % 5], kind = n % 3;
+    if (kind === 0) for (let k = 0; k < 4; k++) { const cap = new THREE.Mesh(new THREE.SphereGeometry(3.5 + rng() * 2.5, 12, 7), cm('cap' + col, () => new THREE.MeshStandardMaterial({ color: '#0f3a33', emissive: col, emissiveIntensity: .3, roughness: .8 }))); cap.scale.set(1, .35, 1); cap.position.set(Math.sin(lean) * -h + (rng() - .5) * 4, h - 1 + k * 1.2, (rng() - .5) * 4); T.add(cap); }
+    else if (kind === 1) for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; const leaf = new THREE.Mesh(new THREE.ConeGeometry(1.6, 7, 6, 1, true), cm('leaf' + col, () => new THREE.MeshStandardMaterial({ color: '#103a2a', emissive: col, emissiveIntensity: .45, side: THREE.DoubleSide, roughness: .7 }))); leaf.position.set(Math.sin(lean) * -h + Math.cos(a) * 3, h + .5, Math.sin(a) * 3); leaf.rotation.z = Math.cos(a) * 1.2; leaf.rotation.x = -Math.sin(a) * 1.2; T.add(leaf); }
+    else { const bulb = new THREE.Mesh(new THREE.SphereGeometry(2.6, 14, 10), cm('bulb' + col, () => new THREE.MeshStandardMaterial({ color: '#2a0f3a', emissive: col, emissiveIntensity: .8, roughness: .3 }))); bulb.position.set(Math.sin(lean) * -h, h + 1.5, 0); T.add(bulb); for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; const p = cyl(.08, .08, 6, glow(col, 1.2), Math.sin(lean) * -h + Math.cos(a) * 2, h - 2.5, Math.sin(a) * 2, T, 4); } }
+    addBoxC('out', x, z, r0 * 1.1, r0 * 1.1); trees.push([x, z, r0 + 2]); }
+  // glowing mushrooms + fern plants (instanced)
+  { const geoS = new THREE.CylinderGeometry(.08, .12, 1, 6); geoS.translate(0, .5, 0); const geoC = new THREE.SphereGeometry(.5, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+    const NM = Q.ao ? 420 : Q.photo ? 300 : 160; const stem = new THREE.InstancedMesh(geoS, mat('#e9e4da', { roughness: .7 }), NM), capM = new THREE.InstancedMesh(geoC, new THREE.MeshBasicMaterial({ color: '#ffffff' }), NM);
+    const o = new THREE.Object3D(), c = new THREE.Color();
+    for (let k = 0; k < NM; k++) { let x, z; do { x = WALD.x0 + 4 + rng() * (iw - 8); z = WALD.z0 + 4 + rng() * (idp - 8); } while (Math.abs(x - 804) < 5 && z > WALD.z1 - 30);
+      const s = .4 + rng() * (rng() < .1 ? 2.6 : .9); o.position.set(x, 0, z); o.rotation.set(0, rng() * 6, (rng() - .5) * .2); o.scale.set(s, s * (.8 + rng() * .6), s); o.updateMatrix(); stem.setMatrixAt(k, o.matrix);
+      o.position.y = s * (.8 + rng() * .3); o.scale.set(s * (.8 + rng() * .5), s * .6, s * (.8 + rng() * .5)); o.updateMatrix(); capM.setMatrixAt(k, o.matrix); capM.setColorAt(k, c.set(GLOWC[k % 5]).multiplyScalar(.9)); }
+    stem.userData.dyn = capM.userData.dyn = true; g.add(stem, capM);
+    const NF = Q.ao ? 700 : Q.photo ? 450 : 200; const fern = new THREE.InstancedMesh(new THREE.ConeGeometry(.14, 1.5, 4), new THREE.MeshBasicMaterial({ color: '#ffffff' }), NF * 4);
+    for (let k = 0; k < NF; k++) { const x = WALD.x0 + 3 + rng() * (iw - 6), z = WALD.z0 + 3 + rng() * (idp - 6), hide = Math.abs(x - 804) < 5 && z > WALD.z1 - 30, col = GLOWC[(k * 7) % 5];
+      for (let b2 = 0; b2 < 4; b2++) { const a = b2 / 4 * Math.PI * 2 + rng(); o.position.set(x + Math.cos(a) * .2, .55, z + Math.sin(a) * .2); o.rotation.set(Math.sin(a) * .5, 0, -Math.cos(a) * .5); o.scale.setScalar(hide ? 0 : .7 + rng() * .8); o.updateMatrix(); fern.setMatrixAt(k * 4 + b2, o.matrix); fern.setColorAt(k * 4 + b2, c.set(col).multiplyScalar(.28 + rng() * .25)); } }
+    fern.userData.dyn = true; g.add(fern); }
+  // glowing pond with waterfall from a floating rock
+  { const px = 880, pz = -300; const pond = new THREE.Mesh(new THREE.CircleGeometry(16, 40), new THREE.MeshPhysicalMaterial({ color: '#06232c', emissive: '#0f8fb0', emissiveIntensity: .3, roughness: .05, clearcoat: 1, transparent: true, opacity: .92 })); pond.rotation.x = -Math.PI / 2; pond.position.set(px, .05, pz); g.add(pond); waldFx.pond = pond;
+    for (let k = 0; k < 22; k++) { const a = k / 22 * Math.PI * 2; const st = new THREE.Mesh(new THREE.DodecahedronGeometry(1 + rng() * 1.2, 0), mat('#3a4a44', { roughness: .9 })); st.position.set(px + Math.cos(a) * 16.5, .3, pz + Math.sin(a) * 16.5); st.scale.y = .6; g.add(st); }
+    const fallM = new THREE.MeshBasicMaterial({ map: canvasTex(64, 256, (c, w, h) => { for (let y = 0; y < h; y++) { c.fillStyle = `rgba(160,240,255,${.25 + .55 * Math.random()})`; c.fillRect(0, y, w, 1); } }, [1, 2]), transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+    const falls = new THREE.Mesh(new THREE.PlaneGeometry(5, 26), fallM); falls.position.set(px + 4, 13, pz - 6); falls.userData.dyn = true; scene.add(falls); waldFx.falls = falls; }
+  // floating rocks with vines (the signature look)
+  for (let k = 0; k < 7; k++) { const R = new THREE.Group(); const a = k / 7 * Math.PI * 2, rr = 60 + (k % 3) * 25; R.position.set(WALDC.x + Math.cos(a) * rr, 32 + (k % 4) * 9, WALDC.z + Math.sin(a) * rr * .6);
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(6 + (k % 3) * 2, 1), mat('#3d4a40', { roughness: .95 })); rock.scale.set(1.3, .7, 1); R.add(rock); const top = new THREE.Mesh(new THREE.SphereGeometry(6 + (k % 3) * 2, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#12301f', emissive: GLOWC[k % 5], emissiveIntensity: .18 })); top.scale.set(1.25, .35, .95); top.position.y = 2; R.add(top);
+    for (let v = 0; v < 6; v++) { const L = 8 + rng() * 16; const vine = cyl(.06, .06, L, glow(GLOWC[(k + v) % 5], 1), (rng() - .5) * 10, -L / 2 - 2, (rng() - .5) * 6, R, 4); }
+    if (k === 0) { R.position.set(884, 30, -306); } scene.add(R); R.userData.dyn = true; waldFx.rocks.push({ R, y0: R.position.y, ph: k }); }
+  // floating spirit seeds (points that drift up)
+  { const N = Q.ao ? 2400 : Q.photo ? 1500 : 600, pos = new Float32Array(N * 3), col = new Float32Array(N * 3), c = new THREE.Color();
+    for (let k = 0; k < N; k++) { pos[k * 3] = WALD.x0 + rng() * iw; pos[k * 3 + 1] = rng() * 30; pos[k * 3 + 2] = WALD.z0 + rng() * idp; c.set(GLOWC[k % 5]); col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b; }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const pm = new THREE.PointsMaterial({ size: .35, vertexColors: true, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false, map: glowTex ||= canvasTex(128, 128, (g2, w, h) => { const gr2 = g2.createRadialGradient(64, 64, 4, 64, 64, 64); gr2.addColorStop(0, 'rgba(255,255,255,1)'); gr2.addColorStop(.55, 'rgba(255,255,255,.55)'); gr2.addColorStop(1, 'rgba(255,255,255,0)'); g2.fillStyle = gr2; g2.fillRect(0, 0, w, h); }), toneMapped: false });
+    const pts = new THREE.Points(geo, pm); pts.frustumCulled = false; scene.add(pts); waldFx.spirits = pts; }
+  // gentle wandering forest creatures: glowing jellyfish-like "Lumis" that hover around
+  waldFx.lumis = []; for (let k = 0; k < 10; k++) { const L = new THREE.Group(); const bell = new THREE.Mesh(new THREE.SphereGeometry(.7, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: GLOWC[k % 5], emissive: GLOWC[k % 5], emissiveIntensity: 1.4, transparent: true, opacity: .75 })); L.add(bell);
+    for (let t = 0; t < 6; t++) { const a = t / 6 * Math.PI * 2; cyl(.02, .02, 1.6, glow(GLOWC[k % 5], 2), Math.cos(a) * .4, -.8, Math.sin(a) * .4, L, 3); } scene.add(L); waldFx.lumis.push({ L, a: rng() * 6, r: 20 + rng() * 80, h: 3 + rng() * 6, sp: .05 + rng() * .08 }); }
+}
+function spiritBurst() { if (!waldFx.spirits) return; waldFx.burst = 3; }
+function updateWald(dt) {
+  if (!waldFx.spirits) return; const me = player, out = me.loc === 'out'; const p = me.mode === 'car' ? cars[playerCarIdx].pos : me.pos;
+  const inside = out && inWald(p.x, p.z, 25); waldFx.k = damp(waldFx.k, inside ? 1 : 0, 1.5, dt); const k = waldFx.k;
+  const near = out && inWald(camera.position.x, camera.position.z, 260);
+  waldFx.spirits.visible = near; for (const t of waldFx.tendrils) t.piv.visible = near; for (const l of waldFx.lumis) l.L.visible = near; if (waldFx.falls) waldFx.falls.visible = near;
+  if (!near) return; const t = performance.now() / 1000;
+  { const a = waldFx.spirits.geometry.attributes.position, arr = a.array, up = dt * (waldFx.burst > 0 ? 6 : .6); waldFx.burst = Math.max(0, (waldFx.burst || 0) - dt); for (let i = 1; i < arr.length; i += 3) { arr[i] += up * (.5 + (i % 7) / 7); if (arr[i] > 30) arr[i] = 0; } a.needsUpdate = true; }
+  for (const te of waldFx.tendrils) { te.piv.rotation.z = Math.sin(t * .6 + te.ph) * .06; te.piv.rotation.x = Math.cos(t * .5 + te.ph) * .05; }
+  for (const r of waldFx.rocks) r.R.position.y = r.y0 + Math.sin(t * .3 + r.ph) * 1.2;
+  for (const l of waldFx.lumis) { l.a += l.sp * dt; l.L.position.set(WALDC.x + Math.cos(l.a) * l.r, l.h + Math.sin(t * 1.3 + l.r) * .8, WALDC.z + Math.sin(l.a) * l.r * .7); l.L.scale.y = 1 + Math.sin(t * 3 + l.r) * .15; }
+  if (waldFx.falls) waldFx.falls.material.map.offset.y = (t * .8) % 1; if (waldFx.pond) waldFx.pond.material.emissiveIntensity = .28 + Math.sin(t * 1.2) * .08;
+  // the forest's own mood: dusky teal fog, softer sun, more bloom
+  if (out && k > .01) { outFog.color.lerp(_c2.set('#0a2a30'), k * .85); outFog.near = lerp(outFog.near, 10, k); outFog.far = lerp(outFog.far, 170, k); sun.intensity *= 1 - .65 * k; hemi.intensity *= 1 - .5 * k; scene.environmentIntensity *= 1 - .5 * k;
+    if (bloom) { bloom.strength += .45 * k; bloom.threshold = lerp(bloom.threshold, .6, k); } sky.visible = sky.visible && k < .95; if (k > .95) scene.background = WALD_BG; }
+}
+
 // ---------------------------------------------------------------- pedestrians
 const peds = [];
 const RING = S - 18;
@@ -3444,7 +3540,7 @@ function updateAutoEvents(dt) {
 // money slider: exponential, so a short drag goes from 10 € to a billion
 function slideMoney(t) { if (t <= 0) return 0; const v = Math.pow(10, t / 1000 * 9); const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 1)); return Math.round(v / p) * p; }
 function moneyToSlide(v) { return v <= 1 ? 0 : clamp(Math.log10(v) / 9 * 1000, 0, 1000); }
-const TP_SPOTS = { city: () => ['out', shopDoors.bank.pos.clone().add(new V3(4, 0, -3))], beach: () => ['out', new V3(SHORE - 8, 0, 30)], island: () => ['out', new V3(VILLA.x - 26, 0, 6)], park: () => ['out', new V3(780, 0, 0)], villa: () => ['villa', rooms.villa.spawn.clone()], spa: () => ['out', new V3(1085, 0, 390)], own: () => ownAccess() ? ['out', new V3(OWN.x0 + 10, 0, OWNC.z + 2)] : (toast('🔒 Die Privatinsel ist nur für den Owner.', '#ffb347'), null), vip: () => rooms.vip ? ['vip', rooms.vip.spawn.clone()] : null };
+const TP_SPOTS = { city: () => ['out', shopDoors.bank.pos.clone().add(new V3(4, 0, -3))], beach: () => ['out', new V3(SHORE - 8, 0, 30)], island: () => ['out', new V3(VILLA.x - 26, 0, 6)], park: () => ['out', new V3(780, 0, 0)], villa: () => ['villa', rooms.villa.spawn.clone()], spa: () => ['out', new V3(1085, 0, 390)], wald: () => ['out', new V3(804, 0, -250)], own: () => ownAccess() ? ['out', new V3(OWN.x0 + 10, 0, OWNC.z + 2)] : (toast('🔒 Die Privatinsel ist nur für den Owner.', '#ffb347'), null), vip: () => rooms.vip ? ['vip', rooms.vip.spawn.clone()] : null };
 function teleportSpot(k) {
   const t = TP_SPOTS[k]?.(); if (!t || net.jailed) return; const [loc, pos] = t; if (ride || mini) return toast('Erst die Fahrt oder das Spiel beenden.');
   leaveCar(); player.fly = false; action = null; closeMenu();
@@ -4136,7 +4232,7 @@ function drawMapBg() {
   g.strokeStyle = 'rgba(255,255,255,.13)'; g.lineWidth = 1.5; for (let z = MAP.z0 + 8; z < MAP.z1; z += 14) for (let x = SHORE + 20 + (z * 7 % 30); x < MAP.x1; x += 46) { g.beginPath(); g.arc(mx(x), mz(z), 5, Math.PI * 1.15, Math.PI * 1.85); g.stroke(); }
   R(SHORE - 16, MAP.z0, SHORE, MAP.z1, '#d9cfbd'); R(SHORE, MAP.z0, SHORE + 1.2, MAP.z1, '#8f8a80');
   // island
-  R(ISL.x0 - 4, ISL.z0 - 4, ISL.x1 + 4, ISL.z1 + 4, '#e9d9a8'); R(ISL.x0 + 12, ISL.z0 + 12, ISL.x1 - 12, ISL.z1 - 12, '#78b04f');
+  R(ISL.x0 - 4, ISL.z0 - 4, ISL.x1 + 4, ISL.z1 + 4, '#e9d9a8'); R(ISL.x0 + 12, ISL.z0 + 12, ISL.x1 - 12, ISL.z1 - 12, '#78b04f'); R(WALD.x0, WALD.z0, WALD.x1, WALD.z1, '#14352a'); R(800, -236, 808, -146, '#8a6440'); R(WALDC.x - 6, WALDC.z - 6, WALDC.x + 6, WALDC.z + 6, '#7dffb0');
   R(ISL.x0, -4, VILLA.x - 14, 4, '#d9cfbd'); R(VILLA.x + 17, -9, VILLA.x + 27, 9, '#2bb6d6');
   // city: asphalt, blocks, sidewalks, plazas, parks
   R(-EXT - RW, -EXT - RW, EXT + RW, EXT + RW, '#41444c');
@@ -4288,7 +4384,7 @@ function optimizeScene() { // tiny props don't need to cast shadows: fewer draw 
       fp.updateMatrixWorld(true); for (const [o, mw] of snap) if (!o.matrixWorld.equals(mw)) o.userData.dyn = true; player.loc = savedLoc;
     }
   }
-  for (const r of scene.children) if (['world', 'sea', 'funpark', 'statue', 'ownisl', 'spaisl'].includes(r.name)) { const [x, y] = mergeStatic(r); console.info(`merge ${r.name}: ${x} -> ${y}`); }
+  for (const r of scene.children) if (['world', 'sea', 'funpark', 'statue', 'ownisl', 'spaisl', 'waldisl'].includes(r.name)) { const [x, y] = mergeStatic(r); console.info(`merge ${r.name}: ${x} -> ${y}`); }
   scene.traverse(o => { if (o.isMesh && !o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); });
 }
 const perf = { acc: 0, n: 0, fps: 60, low: 0, high: 0, level: 0, show: (() => { try { return localStorage.getItem('inc-fps') !== '0'; } catch (e) { return true; } })() };
@@ -4347,7 +4443,7 @@ function step(dt) {
   updateConsume(dt); updateOwner(dt); updateSpa(dt); updateFood(dt); updateDealer(dt); updateSites(dt); updatePuffs(dt); puffCheck(me.ch);
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
   if (!net.state.frozen) { updatePeds(dt); for (const n of roomNPCs) n.mixer.update(dt); }
-  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
+  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateWald(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
   if (!!SKINS[mySkin()]?.suit !== !!me.ch.suit && (REAL.m.length + REAL.f.length)) rebuildPlayer();
   player.ch.setLook(mySkin(), frozenMe()); player.ch.setScarf(myScarf && hasScarf()); setAccOn(player.ch, accStr());
   if (coins.length) { const p = me.mode === 'car' ? pc.pos : me.pos; const t2 = performance.now() / 1000;
@@ -4413,6 +4509,7 @@ async function boot() {
   buildStatue();
   buildOwnerIsland();
   buildSpaIsland();
+  buildWald();
   buildParkour();
   // the player's car and a few parked cars
   makeCar('sports', '#b3121b', -30, 3.5, Math.PI / 2);
@@ -4431,7 +4528,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
