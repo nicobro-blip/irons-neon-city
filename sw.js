@@ -1,5 +1,5 @@
 // iron´s neon city – offline cache. Code (html/js) is fetched fresh when online; big assets come from the cache.
-const CACHE = 'neon-city-v1';
+const CACHE = 'neon-city-v2';
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html', './game.js', './arcade.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png']).catch(() => { }))); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

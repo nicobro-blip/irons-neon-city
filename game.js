@@ -183,8 +183,8 @@ function facade(st) {
   }
   // dirt gradient towards the ground of each tile (weathering)
   const dg = g.createLinearGradient(0, 0, 0, W); dg.addColorStop(0, 'rgba(0,0,0,0)'); dg.addColorStop(1, 'rgba(30,20,10,.06)'); g.fillStyle = dg; g.fillRect(0, 0, W, W);
-  const map = new THREE.CanvasTexture(shrink(col, 768)); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = 8;
-  const rough = new THREE.CanvasTexture(shrink(rc, 256)); rough.wrapS = rough.wrapT = THREE.RepeatWrapping;
+  const map = new THREE.CanvasTexture(shrink(col, Q.ao ? Math.min(1536, col.width) : 768)); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = Q.ao ? 16 : 8;
+  const rough = new THREE.CanvasTexture(shrink(rc, Q.ao ? 512 : 256)); rough.wrapS = rough.wrapT = THREE.RepeatWrapping;
   const emis = new THREE.CanvasTexture(shrink(ec, 256)); emis.colorSpace = THREE.SRGBColorSpace; emis.wrapS = emis.wrapT = THREE.RepeatWrapping;
   if (Q.photo && st.ph) { mg.globalCompositeOperation = 'multiply'; mg.drawImage(rc, 0, 0); mg.globalCompositeOperation = 'source-over'; }
   const fm = new THREE.MeshStandardMaterial({ map, roughnessMap: rough, roughness: 1, metalness: st.glass ? .55 : .04, normalMap: heightToNormal(shrink(hc, 512), 2.2), normalScale: new THREE.Vector2(1, 1), emissiveMap: emis, emissive: '#000000', envMapIntensity: st.glass ? 1.3 : .8 });
@@ -356,8 +356,24 @@ const colliders = { out: [] };
 const addBox = (loc, x0, x1, z0, z1) => (colliders[loc] ||= []).push({ x0, x1, z0, z1 });
 const addBoxC = (loc, cx, cz, hx, hz) => addBox(loc, cx - hx, cx + hx, cz - hz, cz + hz);
 const _p = new V3();
+// spatial hash over the collider boxes (rebuilt when boxes are added), so a query only tests nearby boxes
+const _cg = {}, CG = 16, CGM = 2.5, _cgEmpty = [];
+function colGrid(loc, x, z) {
+  const list = colliders[loc] || _cgEmpty; if (list.length < 40) return list;
+  let g = _cg[loc];
+  if (!g || g.n !== list.length) {
+    g = _cg[loc] = { n: list.length, m: new Map() };
+    for (const b0 of list) {
+      const b = b0.k || b0, i0 = Math.floor((b.x0 - CGM) / CG), i1 = Math.floor((b.x1 + CGM) / CG), j0 = Math.floor((b.z0 - CGM) / CG), j1 = Math.floor((b.z1 + CGM) / CG);
+      if ((i1 - i0 + 1) * (j1 - j0 + 1) > 400) { (g.big ||= []).push(b0); continue; }
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = i * 65536 + j; let c = g.m.get(k); if (!c) g.m.set(k, c = []); c.push(b0); }
+    }
+    if (g.big) for (const c of g.m.values()) c.push(...g.big);
+  }
+  return g.m.get(Math.floor(x / CG) * 65536 + Math.floor(z / CG)) || g.big || _cgEmpty;
+}
 function pushOut(pos, r, loc) { // circle vs AABBs, returns collision normal or null
-  let hit = null; const list = colliders[loc] || [];
+  let hit = null; const list = colGrid(loc, pos.x, pos.z);
   for (const b of list) {
     const cx = clamp(pos.x, b.x0, b.x1), cz = clamp(pos.z, b.z0, b.z1);
     let dx = pos.x - cx, dz = pos.z - cz; const d2 = dx * dx + dz * dz;
@@ -448,7 +464,7 @@ function buildBlock(i, j) {
   for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) {
     const x = ox + CELL / 2 + a * CELL, z = oz + CELL / 2 + b * CELL;
     if (a === 1 && b === 1) { // inner courtyard
-      const t = getModel(rnd() < .5 ? 'trees' : 'trees_tall', () => new THREE.Group()); t.scale.setScalar(CELL); t.position.set(x, 0.15, z); world.add(t); continue;
+      const t = getModel(rnd() < .5 ? 'trees' : 'trees_tall', () => new THREE.Group()); t.scale.setScalar(CELL); t.position.set(x, 0.15, z); world.add(t); addBoxC('out', x, z, 2.2, 2.2); continue;
     }
     if (shop) { // the row on the shop's side is replaced by the shop
       const sx = shop.side[0], sz = shop.side[1];
@@ -637,7 +653,7 @@ function buildPalms() {
   }
   for (let k = -EXT - 20; k <= EXT + 20; k += 18) for (const [x, z] of [[k, -EXT - 16], [k, EXT + 16], [-EXT - 16, k], [EXT + 16, k]]) {
     if (x === EXT + 16 && Math.abs(z) < 16) continue; // keep the road to the bridge free
-    const p = makePalm(8 + rnd() * 4); p.position.set(x + (rnd() - .5) * 4, 0, z + (rnd() - .5) * 4); world.add(p);
+    const p = makePalm(8 + rnd() * 4); p.position.set(x + (rnd() - .5) * 4, 0, z + (rnd() - .5) * 4); world.add(p); addBoxC('out', p.position.x, p.position.z, .4, .4);
   }
 }
 
@@ -879,8 +895,8 @@ function buildSea() {
   const lawn = new THREE.Mesh(new THREE.PlaneGeometry(iw - 24, idp - 24), new THREE.MeshStandardMaterial({ map: parkTex.clone(), roughness: 1 })); lawn.material.map.repeat.set(10, 10); lawn.material.map.needsUpdate = true;
   lawn.rotation.x = -Math.PI / 2; lawn.position.set(icx, .01, 0); lawn.receiveShadow = true; sea.add(lawn); regGround(lawn.material, snowTex);
   const path = new THREE.Mesh(new THREE.PlaneGeometry(VILLA.x - 14 - ISL.x0, 8), new THREE.MeshStandardMaterial({ map: plazaTex.clone(), roughness: 1 })); path.rotation.x = -Math.PI / 2; path.position.set((ISL.x0 + VILLA.x - 14) / 2, .02, 0); sea.add(path);
-  for (let x = ISL.x0 + 8; x < ISL.x1; x += 22) for (const z of [ISL.z0 + 7, ISL.z1 - 7]) { const p = makePalm(7 + rnd() * 3); p.position.set(x, 0, z); sea.add(p); }
-  for (let z = ISL.z0 + 20; z < ISL.z1 - 10; z += 24) if (Math.abs(z) > 14) for (const x of [ISL.x0 + 6, ISL.x1 - 6]) { const p = makePalm(7 + rnd() * 3); p.position.set(x, 0, z); sea.add(p); }
+  for (let x = ISL.x0 + 8; x < ISL.x1; x += 22) for (const z of [ISL.z0 + 7, ISL.z1 - 7]) { const p = makePalm(7 + rnd() * 3); p.position.set(x, 0, z); sea.add(p); addBoxC('out', x, z, .4, .4); }
+  for (let z = ISL.z0 + 20; z < ISL.z1 - 10; z += 24) if (Math.abs(z) > 14) for (const x of [ISL.x0 + 6, ISL.x1 - 6]) { const p = makePalm(7 + rnd() * 3); p.position.set(x, 0, z); sea.add(p); addBoxC('out', x, z, .4, .4); }
   // villa: white modern house, glass front, gold sign
   const vg = new THREE.Group(); vg.position.copy(VILLA); sea.add(vg);
   const white = mat('#f4f1ea', { roughness: .6 }), glass = new THREE.MeshPhysicalMaterial({ color: '#9fc7d8', roughness: .05, metalness: .1, transparent: true, opacity: .55, envMapIntensity: 1.5 });
@@ -987,9 +1003,9 @@ function buildStatue() {
   for (let k = 0; k < 9; k++) { const t = k / 8, y = Y + 9.3 - t * 6.2, z = -.2 - t * 1.6 - Math.sin(t * Math.PI) * .6, sz = 1.25 - Math.abs(t - .45) * 1.2; const c = new THREE.Mesh(new THREE.OctahedronGeometry(.45 * sz + .15, 0), crystal); c.position.set(0, y, z); c.scale.set(.45, 1.9, 1); c.rotation.x = -.6 - t * .5; g.add(c); }
   addBoxC('out', S0.x, S0.z, 4.8, 4.8);
   const glow = new THREE.PointLight('#19e3ff', 0, 18, 1.6); glow.position.set(0, Y + 6, -2.5); g.add(glow);
-  const spot = new THREE.SpotLight('#ffe2b0', 0, 30, .5, .5, 1.2); spot.position.set(0, .2, 10); spot.target.position.set(0, Y + 8.5, 0); g.add(spot, spot.target); glow.visible = spot.visible = false; statueLights.push(glow, spot);
+  const spot = new THREE.SpotLight('#ffe2b0', 0, 30, .5, .5, 1.2); spot.position.set(0, .2, 10); spot.target.position.set(0, Y + 8.5, 0); glow.visible = Q.pl > 0; outLights.push(glow);
   let roarT = 0;
-  spinners.push((dt, t) => { if (player.loc !== 'out') return; const near = player.pos.distanceTo(S0) < 140 && Q.pl > 0; if (glow.visible !== near) glow.visible = spot.visible = near; const night = atmo.lampOn || 0; glow.intensity = near ? night * 30 + 4 : 0; spot.intensity = near ? night * 70 : 0; roarT = Math.max(0, roarT - dt); crystal.emissiveIntensity = 1.2 + Math.sin(t * 2) * .4 + roarT * 6; eyeM.emissiveIntensity = 3 + roarT * 10; });
+  spinners.push((dt, t) => { if (player.loc !== 'out') return; const near = player.pos.distanceTo(S0) < 140 && Q.pl > 0; const night = atmo.lampOn || 0; glow.intensity = near ? night * 30 + 4 : 0; roarT = Math.max(0, roarT - dt); crystal.emissiveIntensity = 1.2 + Math.sin(t * 2) * .4 + roarT * 6; eyeM.emissiveIntensity = 3 + roarT * 10; });
   interacts.push({ loc: 'out', pos: S0.clone().add(new V3(0, 0, 0)), r: 7.5, label: 'KAIJU REX bewundern', fn: () => { roarT = 1.5; roar(); toast('🦖 KAIJU REX, Wächter der Insel. Aus Bronze, Gold und Neon-Kristall.', '#19e3ff'); } });
 }
 function roar() {
@@ -1546,7 +1562,7 @@ function makeProcCharacter(shirt, rng = Math.random, gender) {
 const REAL = { m: [], f: [] };
 const REAL_FILES = !Q.photo ? [] : Q.ao ? ['m1', 'm2', 'm3', 'm4', 'm5', 'f1', 'f2', 'f3', 'f4', 'f5'] : ['m1', 'm3', 'm5', 'f1', 'f3', 'f4'];
 async function loadPeople() {
-  await Promise.all(REAL_FILES.map(n => loader.loadAsync(`models/people/${n}.glb`).then(g => {
+  await Promise.all(REAL_FILES.map(n => loader.loadAsync(`models/people/${Q.ao ? 'hd/' : ''}${n}.glb`).then(g => {
     g.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
     g.id = n; REAL[n[0]].push(g);
   }).catch(e => console.warn('Person nicht geladen', n, e))));
@@ -2818,7 +2834,7 @@ function hitPed(p, c, sp) {
 }
 // ---- knockable street furniture (traffic lights, lamps): fall over when hit fast
 const props = [];
-function addProp(x, z, box, parts) { props.push({ x, z, box, keep: { ...box }, parts, down: 0, ang: 0, ax: new V3(), t: 0 }); }
+function addProp(x, z, box, parts) { box.k = { x0: box.x0, x1: box.x1, z0: box.z0, z1: box.z1 }; props.push({ x, z, box, keep: { ...box }, parts, down: 0, ang: 0, ax: new V3(), t: 0 }); }
 const _pm = new THREE.Matrix4(), _pr = new THREE.Matrix4(), _pt = new THREE.Matrix4(), _pq = new THREE.Quaternion();
 function knockProps(c, dt) {
   const sp = c.vel.length();
@@ -3126,13 +3142,15 @@ function fpsTick(dt) {
   if (!started || document.hidden) return;
   const want = qName === 'ultra' ? 50 : 35;
   if (perf.fps < want) { perf.low += .5; perf.high = 0; } else if (perf.fps > want + 15) { perf.high += .5; perf.low = 0; } else { perf.low = perf.high = 0; }
-  if (perf.low >= 4 && perf.level < 3) { perf.level++; perf.low = 0; applyPerfLevel(true); }
-  else if (perf.high >= 12 && perf.level > 0) { perf.level--; perf.high = 0; applyPerfLevel(false); }
+  if (perf.low >= 4 && perf.level < 3) { perf.level++; perf.low = 0; perf.lastDrop = performance.now(); applyPerfLevel(true); }
+  else if (perf.high >= 45 && perf.level > 0 && performance.now() - (perf.lastDrop || 0) > 120000) { perf.level--; perf.high = 0; applyPerfLevel(false); }
 }
 function applyPerfLevel(down) { // 0 = full quality … 3 = lightest the current setting allows
-  const pr = Math.min(devicePixelRatio, Q.pr) * [1, .8, .67, .55][perf.level];
-  renderer.setPixelRatio(Math.max(.5, pr)); resize();
+  // first drop the expensive effects, resolution last and never below the screen's own pixels (faces stay sharp)
+  const base = Math.min(devicePixelRatio, Q.pr), pr = perf.level >= 3 ? Math.max(Math.min(1, base), base * .75) : perf.level >= 2 ? Math.max(Math.min(1, base), base * .87) : base;
+  renderer.setPixelRatio(pr); resize();
   if (gtao) gtao.enabled = perf.level === 0;
+  sun.shadow.mapSize.setScalar(perf.level >= 1 && Q.sh > 2048 ? 2048 : Q.sh || 512); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
   if (down && perf.level === 1) toast('Grafik automatisch angepasst, damit es flüssig bleibt', '#19e3c6');
 }
 function gpuHint() {
@@ -3246,7 +3264,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { cullChars, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { cullChars, colliders, pushOut, ISL, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
