@@ -2927,6 +2927,97 @@ function updateWald(dt) {
     if (bloom) { bloom.strength += .45 * k; bloom.threshold = lerp(bloom.threshold, .6, k); } sky.visible = sky.visible && k < .95; if (k > .95) scene.background = WALD_BG; }
 }
 
+// ---------------------------------------------------------------- NEON TV: TV station with city news + weather today/tomorrow
+SHOPS.push({ id: 'tvst', name: 'NEON TV', sub: 'Sender · Stadt-News · Wetter', block: [0, 2], side: [0, -1], cells: 3, h: 16, wall: '#1d2433', accent: '#ff3d8b', sign: ['#0b0f1a', '#ff3d8b'], neon: true, icon: '📺' });
+SHOP_WELCOME.tvst = '📺 Willkommen bei NEON TV – wir sind live!';
+const WX = [['☀️', 'Sonnig'], ['🌤️', 'Heiter'], ['☁️', 'Bewölkt'], ['🌧️', 'Regenschauer'], ['⛈️', 'Gewitter'], ['🌫️', 'Neon-Nebel']];
+function forecast(dayOff = 0) {
+  const d = new Date(Date.now() + dayOff * 864e5), key = d.getFullYear() * 400 + d.getMonth() * 32 + d.getDate(); const h = x => { const v = Math.sin(key * 12.9898 + x * 78.233) * 43758.5453; return v - Math.floor(v); };
+  const wi = Math.floor(h(1) * 100) < 35 ? 0 : h(2) < .3 ? 1 : h(3) < .45 ? 2 : h(4) < .7 ? 3 : h(5) < .5 ? 4 : 5;
+  const hi = Math.round(17 + h(6) * 9 - (wi >= 3 ? 3 : 0)), lo = hi - 5 - Math.round(h(7) * 4), rain = wi >= 3 ? 55 + Math.round(h(8) * 40) : Math.round(h(8) * 25), wind = Math.round(6 + h(9) * 26);
+  return { icon: WX[wi][0], txt: WX[wi][1], hi, lo, rain, wind, date: d.toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit' }) };
+}
+function cityNews() {
+  const L = [];
+  for (const sh of SHOPS) if (sh.site) { const p = Math.round(siteProg(sh.site) * 100), nm = sh.name.replace('NEUBAU ', ''); L.push(p >= 100 ? `Neubau „${nm}“ ist fertig: ${sh.site.flats} Wohnungen jetzt zu kaufen!` : `Baustelle „${nm}“ zu ${p} % fertig – Bezug ab ${sh.site.done.split('-').reverse().slice(0, 2).join('.')}.`); }
+  L.push(`${net.online || 1} ${(net.online || 1) === 1 ? 'Mensch ist' : 'Menschen sind'} gerade in Neon City unterwegs.`);
+  if (curEvent === 'gold') L.push('Goldene Stunde: Die ganze Stadt glänzt heute golden!'); if (curEvent === 'neon') L.push('Neon-Nacht! Die Stadt leuchtet in allen Farben.'); if (curEvent === 'winter') L.push('Winter-Wonderland: Schnee in Neon City – Schneeballschlacht erlaubt!');
+  if (net.state.ownOpen) L.push('Sensation: Der Owner hat seine Privatinsel für Gäste geöffnet!');
+  L.push(spaOpen() ? 'Die Spa-Insel „Neon Lagune“ hat geöffnet – Eintritt 50 €.' : 'Die Neon Lagune hat gerade geschlossen und öffnet um 10 Uhr.');
+  L.push(...['Iron Kart Sport 3000: Der neue Hypercar-Star bei IRON MOTORS sorgt für Staunen.', 'Im Zauberwald wurden wieder leuchtende Lumis gesichtet.', 'IRON STYLE: Neue Sommer-Kollektion „Palmenküste“ eingetroffen.', 'Neon Burger meldet Rekord: 10.000 Neon Classics in einer Woche.', 'Iron Döner: „Mit alles“ bleibt das beliebteste Wort der Stadt.', 'Stadtbank: Zinsen bleiben stabil, Bürger sparen fleißig.', 'Der Freizeitpark meldet lange Schlangen an der Achterbahn.', 'Hafenbar bekommt neue Cocktail-Karte.']);
+  return L;
+}
+const tvst = { on: false, cv: null, g: null, t0: 0, tex: null, wall: null, last: 0 };
+function drawNews(g, W, H, t) {
+  const seg = Math.floor(t / 9) % 4, news = cityNews(), f0 = forecast(0), f1 = forecast(1), now = weatherNow();
+  const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#0b1730'); bg.addColorStop(1, '#2a0f3a'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(255,61,139,.15)'; for (let k = 0; k < 14; k++) { g.beginPath(); g.arc(W * .8, H * .3, 40 + k * 40 + (t * 20) % 40, 0, 7); g.stroke(); }
+  g.fillStyle = '#ff3d8b'; g.fillRect(28, 26, 170, 46); g.fillStyle = '#fff'; g.font = 'bold 30px "Russo One", Impact'; g.textAlign = 'left'; g.fillText('NEON TV', 42, 60);
+  g.fillStyle = '#e63946'; g.fillRect(210, 34, 84, 30); g.fillStyle = '#fff'; g.font = 'bold 20px sans-serif'; g.fillText('● LIVE', 220, 56);
+  g.font = 'bold 22px sans-serif'; g.textAlign = 'right'; g.fillText(atmo.clock || '', W - 30, 58);
+  g.textAlign = 'left';
+  if (seg === 0 || seg === 3) { // news desk with anchor
+    g.fillStyle = '#121a2e'; g.fillRect(0, H * .62, W, H * .2); g.fillStyle = '#ff3d8b'; g.fillRect(0, H * .62, W, 4);
+    const ax = W * .22, ay = H * .62; g.fillStyle = '#1d3557'; g.beginPath(); g.ellipse(ax, ay, 70, 60, 0, Math.PI, 0); g.fill(); g.fillStyle = '#c68e6a'; g.beginPath(); g.arc(ax, ay - 92, 34, 0, 7); g.fill(); g.fillStyle = '#2a1a10'; g.beginPath(); g.arc(ax, ay - 104, 34, Math.PI, 0); g.fill();
+    const mouth = Math.abs(Math.sin(t * 9)) * 6; g.fillStyle = '#5a1a1a'; g.fillRect(ax - 8, ay - 80, 16, 2 + mouth);
+    g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(W * .42, H * .18, W * .54, H * .4); g.fillStyle = '#ffd23f'; g.font = 'bold 26px sans-serif'; g.fillText(seg === 0 ? 'STADT-NACHRICHTEN' : 'NEON CITY AKTUELL', W * .44, H * .25);
+    g.fillStyle = '#fff'; g.font = '22px sans-serif'; const off = Math.floor(t / 9) * 3; for (let k = 0; k < 3; k++) { const s = news[(off + k) % news.length]; wrapText(g, '• ' + s, W * .44, H * .32 + k * 62, W * .5, 26); }
+  } else { // weather map
+    const f = seg === 1 ? f0 : f1; g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(40, 100, W - 80, H - 190);
+    g.fillStyle = '#ffd23f'; g.font = 'bold 30px sans-serif'; g.fillText(seg === 1 ? 'WETTER HEUTE' : 'WETTER MORGEN', 70, 150); g.fillStyle = '#cfd8ff'; g.font = '22px sans-serif'; g.fillText(f.date, 70, 182);
+    g.font = '120px sans-serif'; g.fillText(f.icon, 80, 330); g.fillStyle = '#fff'; g.font = 'bold 40px sans-serif'; g.fillText(f.txt, 250, 260); g.font = 'bold 64px sans-serif'; g.fillText(`${f.hi}°`, 250, 340); g.fillStyle = '#9fb4ff'; g.font = '38px sans-serif'; g.fillText(`/ ${f.lo}°`, 360, 340);
+    g.fillStyle = '#fff'; g.font = '24px sans-serif'; g.fillText(`💧 Regen: ${f.rain} %`, W * .6, 240); g.fillText(`💨 Wind: ${f.wind} km/h`, W * .6, 280); if (seg === 1) g.fillText(now ? '🌧️ Gerade: Regen in der Stadt' : '🌤️ Gerade: trocken', W * .6, 320);
+    // little city map with weather icons
+    g.globalAlpha = .5; g.fillStyle = '#2bb6d6'; g.fillRect(W * .6, 340, 300, 60); g.fillStyle = '#78b04f'; g.fillRect(W * .6, 340, 120, 60); g.globalAlpha = 1; g.font = '30px sans-serif'; g.fillText(f.icon, W * .6 + 40, 382); g.fillText(f.icon, W * .6 + 200, 382);
+  }
+  // ticker
+  g.fillStyle = '#ff3d8b'; g.fillRect(0, H - 56, 150, 56); g.fillStyle = '#fff'; g.font = 'bold 22px sans-serif'; g.fillText('TICKER', 22, H - 20); g.fillStyle = '#0b0f1a'; g.fillRect(150, H - 56, W - 150, 56);
+  const tick = news.join('   +++   ') + '   +++   '; g.save(); g.beginPath(); g.rect(150, H - 56, W - 150, 56); g.clip(); g.fillStyle = '#fff'; g.font = '22px sans-serif'; const tw = g.measureText(tick).width; const x0 = 160 - (t * 90) % tw; g.fillText(tick, x0, H - 20); g.fillText(tick, x0 + tw, H - 20); g.restore();
+}
+function wrapText(g, s, x, y, w, lh) { const words = s.split(' '); let line = ''; for (const wd of words) { if (g.measureText(line + wd).width > w && line) { g.fillText(line, x, y); y += lh; line = ''; } line += wd + ' '; } g.fillText(line, x, y); }
+function watchTV() {
+  let ov = document.getElementById('tvov'); if (!ov) { ov = document.createElement('div'); ov.id = 'tvov'; ov.style.cssText = 'position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px';
+    const cv = document.createElement('canvas'); cv.width = 960; cv.height = 540; cv.style.cssText = 'width:min(92vw,160vh*0.9);max-width:1100px;border-radius:14px;box-shadow:0 0 40px #ff3d8b66;border:3px solid #222'; ov.append(cv);
+    const b = document.createElement('button'); b.textContent = '✖ Fernseher aus (Esc)'; b.style.cssText = 'font:600 16px sans-serif;padding:10px 18px;border-radius:10px;border:0;background:#ff3d8b;color:#fff;cursor:pointer'; b.onclick = closeTV; ov.append(b); document.body.append(ov); tvst.cv = cv; tvst.g = cv.getContext('2d'); }
+  ov.style.display = 'flex'; tvst.on = true; menuOpen = true;
+}
+function closeTV() { const ov = document.getElementById('tvov'); if (ov) ov.style.display = 'none'; tvst.on = false; menuOpen = false; }
+addEventListener('keydown', e => { if (tvst.on && (e.key === 'Escape' || e.key === 'e' || e.key === 'E')) { e.stopPropagation(); closeTV(); } }, true);
+function tvRooms() {
+  // big video wall on the station facade
+  { const d = shopDoors.tvst; if (d) { const cv = document.createElement('canvas'); cv.width = 768; cv.height = 432; tvst.wallG = cv.getContext('2d'); tvst.tex = new THREE.CanvasTexture(cv); tvst.tex.colorSpace = THREE.SRGBColorSpace;
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(16, 9), new THREE.MeshBasicMaterial({ map: tvst.tex, toneMapped: false })); const p = d.pos.clone().addScaledVector(d.n, -2.05); wall.position.set(p.x, 11.2, p.z); wall.rotation.y = Math.atan2(d.n.x, d.n.z); wall.userData.dyn = true; scene.add(wall); tvst.wall = wall;
+    const fr = new THREE.Mesh(new THREE.BoxGeometry(16.6, 9.6, .4), mat('#111', { metalness: .6 })); fr.position.copy(wall.position).addScaledVector(d.n, -.25); fr.rotation.y = wall.rotation.y; scene.add(fr);
+    // antenna mast + dishes on the roof
+    const roof = d.pos.clone().addScaledVector(d.n, -9); const mast = new THREE.Mesh(new THREE.CylinderGeometry(.25, .5, 22, 8), mat('#c9ced5', { metalness: .8 })); mast.position.set(roof.x, 16 + 11, roof.z); scene.add(mast); const tip = new THREE.Mesh(new THREE.SphereGeometry(.5, 10, 8), new THREE.MeshStandardMaterial({ color: '#ff2020', emissive: '#ff2020', emissiveIntensity: 3 })); tip.position.set(roof.x, 38.2, roof.z); scene.add(tip); tvst.tip = tip;
+    for (const s of [-1, 1]) { const dish = new THREE.Mesh(new THREE.SphereGeometry(2, 16, 8, 0, Math.PI * 2, 0, 1.1), mat('#e9ecef', { roughness: .4, metalness: .3 })); dish.material.side = THREE.DoubleSide; dish.position.set(roof.x + s * 8 * d.n.z, 17.5, roof.z - s * 8 * d.n.x); dish.rotation.x = -.9; dish.rotation.y = s; scene.add(dish); } } }
+  // studio interior
+  const r = room('tvst', 24, 30, 20, 7, new THREE.MeshPhysicalMaterial({ color: '#16181d', roughness: .3, clearcoat: .6 }), new THREE.MeshStandardMaterial({ color: '#2e3850', side: THREE.BackSide, roughness: .9 }), [[0, 6.5, -4, '#ffffff', 80], [-9, 6, 2, '#9fd3ff', 40], [9, 6, 2, '#ff9ecb', 40]]); r.soft = .5;
+  const cv = document.createElement('canvas'); cv.width = 768; cv.height = 432; tvst.roomG = cv.getContext('2d'); tvst.roomTex = new THREE.CanvasTexture(cv); tvst.roomTex.colorSpace = THREE.SRGBColorSpace;
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(16, 9), new THREE.MeshBasicMaterial({ map: tvst.roomTex, toneMapped: false })); back.position.set(0, 4.2, -9.9); r.g.add(back);
+  // news desk + anchors
+  const desk = new THREE.Group(); desk.position.set(0, 0, -5); r.g.add(desk); const dm = new THREE.MeshPhysicalMaterial({ color: '#0b0f1a', roughness: .15, clearcoat: 1 }); box(7, 1.05, 1.3, dm, 0, .52, 0, desk); box(7.1, .06, 1.5, new THREE.MeshStandardMaterial({ color: '#ff3d8b', emissive: '#ff3d8b', emissiveIntensity: 1.5 }), 0, 1.08, 0, desk); box(6.8, .3, .05, new THREE.MeshBasicMaterial({ map: signTex('NEON TV NEWS', null, '#0b0f1a', '#ff3d8b', true), toneMapped: false }), 0, .55, .68, desk);
+  addBoxC('tvst', r.base.x, r.base.z - 5, 3.6, .8); npcAt(r, -1.5, -6.1, 0, 'idle', '#1d3557'); npcAt(r, 1.5, -6.1, 0, 'idle', '#7a1020');
+  // studio cameras, light rigs, green screen weather corner
+  for (const [x, z, yaw] of [[-5, 3, .5], [0, 4, 0], [5, 3, -.5]]) { const cg = new THREE.Group(); cg.position.set(x, 0, z); cg.rotation.y = Math.PI + yaw; r.g.add(cg); for (let k = 0; k < 3; k++) { const l = cyl(.04, .04, 1.6, mat('#222'), Math.cos(k * 2.1) * .35, .75, Math.sin(k * 2.1) * .35, cg, 6); l.rotation.z = Math.cos(k * 2.1) * .25; l.rotation.x = -Math.sin(k * 2.1) * .25; } box(.5, .45, .9, mat('#1b1b1b', { roughness: .4 }), 0, 1.75, 0, cg); const lens = cyl(.15, .18, .3, mat('#0a0a0a', { metalness: .6, roughness: .2 }), 0, 1.75, .6, cg, 14); lens.rotation.x = Math.PI / 2; box(.12, .1, .05, new THREE.MeshStandardMaterial({ color: '#f00', emissive: '#f00', emissiveIntensity: 3 }), .15, 2.05, .3, cg); const wp = at(r, x, z); addBoxC('tvst', wp.x, wp.z, .5, .5); }
+  for (const x of [-10, -4, 4, 10]) { box(.1, .1, 16, mat('#333', { metalness: .7 }), x, 6.6, 0, r.g); for (const z of [-6, 0, 6]) { const sp = cyl(.25, .35, .5, mat('#1b1b1b'), x, 6.25, z, r.g, 10); const lm = new THREE.Mesh(new THREE.CircleGeometry(.24, 14), new THREE.MeshBasicMaterial({ color: '#fff6e0' })); lm.position.set(x, 5.99, z); lm.rotation.x = Math.PI / 2; r.g.add(lm); } }
+  const gs = new THREE.Mesh(new THREE.PlaneGeometry(6, 5), new THREE.MeshStandardMaterial({ color: '#19b34a', roughness: 1 })); gs.position.set(14.9, 2.5, -4); gs.rotation.y = -Math.PI / 2; r.g.add(gs); const gf = new THREE.Mesh(new THREE.PlaneGeometry(6, 4), new THREE.MeshStandardMaterial({ color: '#19b34a', roughness: 1 })); gf.rotation.x = -Math.PI / 2; gf.position.set(12, .01, -4); r.g.add(gf);
+  npcAt(r, 13.2, -4, -Math.PI / 2, 'idle', '#ffd23f');
+  // control room window
+  const cw = new THREE.Mesh(new THREE.PlaneGeometry(10, 2.4), new THREE.MeshStandardMaterial({ color: '#0a1a2a', emissive: '#19e3ff', emissiveIntensity: .25, roughness: .05, metalness: .5 })); cw.position.set(0, 4.6, 9.9); cw.rotation.y = Math.PI; r.g.add(cw);
+  interacts.push({ loc: 'tvst', pos: at(r, 0, -2.6), r: 3, label: '📺 Live-Sendung ansehen (News & Wetter)', fn: watchTV });
+  interacts.push({ loc: 'tvst', pos: at(r, 11.5, -1.5), r: 2.4, label: '🌦️ Wetterbericht heute & morgen', fn: () => { const a = forecast(0), b = forecast(1); toast(`Heute ${a.icon} ${a.txt} ${a.hi}°/${a.lo}° · Regen ${a.rain} %`, '#19e3ff'); setTimeout(() => toast(`Morgen ${b.icon} ${b.txt} ${b.hi}°/${b.lo}° · Regen ${b.rain} %`, '#19e3ff'), 1600); } });
+  interacts.push({ loc: 'out', pos: shopDoors.tvst.pos.clone().addScaledVector(shopDoors.tvst.n, 4), r: 3, label: '📺 Videowand: News ansehen', fn: watchTV });
+}
+function updateTVStation(dt) {
+  const t = Date.now() / 1000, now = performance.now();
+  if (tvst.on && tvst.g && now - tvst.last > 80) { tvst.last = now; drawNews(tvst.g, 960, 540, t); }
+  if (tvst.tip) tvst.tip.visible = Math.floor(t * 1.2) % 2 === 0;
+  if (now - (tvst.wallT || 0) > 250) { tvst.wallT = now;
+    if (tvst.wall && player.loc === 'out' && tvst.wall.position.distanceToSquared(camera.position) < 180 * 180) { tvst.wallG.save(); tvst.wallG.scale(.8, .8); drawNews(tvst.wallG, 960, 540, t); tvst.wallG.restore(); tvst.tex.needsUpdate = true; }
+    if (player.loc === 'tvst' && tvst.roomG) { tvst.roomG.save(); tvst.roomG.scale(.8, .8); drawNews(tvst.roomG, 960, 540, t); tvst.roomG.restore(); tvst.roomTex.needsUpdate = true; } }
+}
+
 // ---------------------------------------------------------------- pedestrians
 const peds = [];
 const RING = S - 18;
@@ -4443,7 +4534,7 @@ function step(dt) {
   updateConsume(dt); updateOwner(dt); updateSpa(dt); updateFood(dt); updateDealer(dt); updateSites(dt); updatePuffs(dt); puffCheck(me.ch);
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
   if (!net.state.frozen) { updatePeds(dt); for (const n of roomNPCs) n.mixer.update(dt); }
-  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateWald(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
+  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateWald(dt); updateTVStation(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
   if (!!SKINS[mySkin()]?.suit !== !!me.ch.suit && (REAL.m.length + REAL.f.length)) rebuildPlayer();
   player.ch.setLook(mySkin(), frozenMe()); player.ch.setScarf(myScarf && hasScarf()); setAccOn(player.ch, accStr());
   if (coins.length) { const p = me.mode === 'car' ? pc.pos : me.pos; const t2 = performance.now() / 1000;
@@ -4502,6 +4593,7 @@ async function boot() {
   foodRooms();
   p9Rooms();
   aptRooms();
+  tvRooms();
   buildJail();
   buildSea();
   buildFunPark();
@@ -4528,7 +4620,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
