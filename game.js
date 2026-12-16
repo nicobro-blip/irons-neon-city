@@ -475,7 +475,7 @@ function buildBlock(i, j) {
     const faces = []; if (a === 0) faces.push([-1, 0]); if (a === 2) faces.push([1, 0]); if (b === 0) faces.push([0, -1]); if (b === 2) faces.push([0, 1]);
     placeBuilding(x, z, pick(faces));
   }
-  if (shop) buildShop(shop, i, j);
+  if (shop) (shop.site ? buildSite : buildShop)(shop, i, j);
 }
 function buildPark(cx, cz) {
   const f = getModel('fountain', () => new THREE.Group()); f.scale.setScalar(12); f.position.set(cx, 0.15, cz); world.add(f); addBoxC('out', cx, cz, 4.5, 4.5);
@@ -2700,6 +2700,137 @@ function updateDealer(dt) {
   const c = cars[playerCarIdx]; const fl = c?.model?.userData.flame; if (fl) { fl.visible = !!c.nitroOn; if (fl.visible) fl.scale.setScalar(.8 + Math.random() * .5); }
 }
 
+// ---------------------------------------------------------------- apartments (IRON RESIDENZ) + construction sites that finish by date
+SHOPS.push(
+  { id: 'resid', name: 'IRON RESIDENZ', sub: 'Wohnungen · Lofts · Penthouse', block: [-1, 2], side: [0, -1], cells: 3, h: 34, wall: '#cfc6b8', accent: '#2b2f36', sign: ['#2b2f36', '#f1d18a'], icon: '🏠' },
+  { id: 'site1', site: { done: '2026-12-19', floors: 9, flats: 18 }, name: 'NEUBAU HAFENBLICK', block: [1, 2], side: [0, -1], cells: 3, h: 0, accent: '#ffb000', icon: '🏗️' },
+  { id: 'site2', site: { done: '2026-12-23', floors: 12, flats: 24 }, name: 'NEUBAU NEON TOWER', block: [-2, -2], side: [0, 1], cells: 3, h: 0, accent: '#ffb000', icon: '🏗️' },
+  { id: 'site3', site: { done: '2027-01-02', floors: 7, flats: 14 }, name: 'NEUBAU PARKSEITE', block: [2, 1], side: [-1, 0], cells: 3, h: 0, accent: '#ffb000', icon: '🏗️' },
+);
+SHOP_WELCOME.resid = '🏠 IRON RESIDENZ – Willkommen zu Hause!';
+const APTS = { apt1: ['Studio „City“', 25000], apt2: ['Loft „Hafen“', 60000], apt3: ['Penthouse „Skyline“', 150000] };
+let ownedApts = []; try { const v = JSON.parse(localStorage.getItem('inc-apts') || '[]'); if (Array.isArray(v)) ownedApts = v.filter(k => APTS[k]); } catch (e) { }
+const hasApt = k => net.admin || ownedApts.includes(k);
+const SITE_START = Date.parse('2026-12-14T08:00:00+01:00');
+const siteProg = s => clamp((Date.now() - SITE_START) / (Date.parse(s.done + 'T18:00:00+01:00') - SITE_START), 0, 1);
+const siteDone = s => siteProg(s) >= 1;
+function aptMenu(where, doorId) {
+  openMenu(where || 'IRON RESIDENZ', net.admin ? 'Als Chef hast du alle Schlüssel.' : 'Kaufen = gehört dir für immer. Bar oder per Karte.', Object.keys(APTS).map(k => { const [n, p] = APTS[k], have = hasApt(k);
+    return [have ? `🔑 ${n} betreten` : `${n} kaufen`, have ? 0 : p, () => { if (!have) { ownedApts.push(k); try { localStorage.setItem('inc-apts', JSON.stringify(ownedApts)); } catch (e) { } toast(`🎉 ${n} gehört jetzt dir! Viel Spaß im neuen Zuhause.`, '#7dffb0'); } enterApt(k, doorId); }, 'card']; }));
+}
+function enterApt(k, doorId) { const r = rooms[k]; if (!r) return; const d = shopDoors[doorId]; fade(() => { const back = d && player.loc === 'out' ? { pos: d.pos.clone(), yaw: Math.atan2(d.n.x, d.n.z) } : player.outsidePos; applyLocation(k); player.outsidePos = back; player.pos.copy(r.spawn); player.yaw = Math.PI; camYaw = player.yaw; toast(`🏠 ${APTS[k][0]}`); }); }
+function sleepBed() {
+  if (stats.energy >= 95) return toast('Du bist noch gar nicht müde.');
+  action = { label: 'Schlafen 💤', t: 0, dur: 3, done: () => { stats.energy = 100; stats.fun = Math.min(100, stats.fun + 5); drunk = 0; toast('😴 Ausgeschlafen! Energie voll.', '#7dffb0'); } };
+}
+// generic furniture
+function sofaAt(r, x, z, yaw, w, col, label = 'Aufs Sofa setzen') {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = yaw; r.g.add(g); const m = mat(col, { roughness: .85 });
+  box(w, .42, .95, m, 0, .21, 0, g); box(w, .5, .22, m, 0, .62, -.37, g); for (const s of [-1, 1]) box(.22, .6, .95, m, s * (w / 2 - .11), .3, 0, g);
+  for (let k = 0; k < Math.round(w / .8); k++) box(.7, .14, .7, mat(col, { roughness: 1 }), -w / 2 + .5 + k * .8, .48, .05, g);
+  const wp = at(r, x, z); addBoxC(r.id, wp.x, wp.z, Math.abs(Math.cos(yaw)) * w / 2 + Math.abs(Math.sin(yaw)) * .5, Math.abs(Math.sin(yaw)) * w / 2 + Math.abs(Math.cos(yaw)) * .5);
+  for (let k = 0; k < Math.max(1, Math.round(w / 1.2)); k++) { const off = -w / 2 + .7 + k * ((w - 1.4) / Math.max(1, Math.round(w / 1.2) - 1) || 0); const sx = x + Math.cos(yaw) * off + Math.sin(yaw) * .1, sz = z - Math.sin(yaw) * off + Math.cos(yaw) * .1; const sp = at(r, sx, sz); const s = addSeat(r.id, sp.x, sp.z, yaw, 'sit', label, .18); s.exit = at(r, x + Math.sin(yaw) * 1.3, z + Math.cos(yaw) * 1.3); }
+}
+function bedAt(r, x, z, yaw, w = 2, col = '#e9e4da') {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = yaw; r.g.add(g);
+  box(w + .1, .35, 2.2, mat('#3a2a1e', { roughness: .6 }), 0, .18, 0, g); box(w, .25, 2.05, mat('#f6f3ee', { roughness: .95 }), 0, .48, .05, g); box(w + .02, .08, 1.3, mat(col, { roughness: .95 }), 0, .62, .4, g); box(w + .1, 1.1, .12, mat('#2a1d14', { roughness: .5 }), 0, .55, -1.08, g);
+  for (const s of [-1, 1]) box(.6, .14, .4, mat('#ffffff', { roughness: 1 }), s * w * .25, .66, -.75, g);
+  const wp = at(r, x, z); addBoxC(r.id, wp.x, wp.z, Math.abs(Math.cos(yaw)) * (w / 2 + .1) + Math.abs(Math.sin(yaw)) * 1.1, Math.abs(Math.sin(yaw)) * (w / 2 + .1) + Math.abs(Math.cos(yaw)) * 1.1);
+  interacts.push({ loc: r.id, pos: at(r, x + Math.sin(yaw) * 1.6, z + Math.cos(yaw) * 1.6), r: 1.8, label: 'Schlafen (Energie voll)', fn: sleepBed });
+}
+function tvAt(r, x, z, yaw, w = 2.4) {
+  const t = canvasTex(512, 288, (g, W, H) => { const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, '#0b1f3a'); gr.addColorStop(1, '#3b1d5c'); g.fillStyle = gr; g.fillRect(0, 0, W, H); g.fillStyle = '#ff3d8b'; g.font = 'bold 44px "Russo One"'; g.textAlign = 'center'; g.fillText('NEON TV', W / 2, H / 2); g.fillStyle = '#fff'; g.font = '22px sans-serif'; g.fillText('Stadt-News · Wetter · Shows', W / 2, H / 2 + 40); });
+  const tv = new THREE.Group(); tv.position.set(x, 1.5, z); tv.rotation.y = yaw; r.g.add(tv); box(w + .08, w * .58, .06, mat('#0a0a0a', { roughness: .3 }), 0, 0, 0, tv);
+  const sc = new THREE.Mesh(new THREE.PlaneGeometry(w, w * .54), new THREE.MeshBasicMaterial({ map: t, toneMapped: false })); sc.position.z = .035; tv.add(sc); box(w * .8, .3, .4, mat('#1b1b1b'), 0, -1.2, .1, tv);
+  interacts.push({ loc: r.id, pos: at(r, x + Math.sin(yaw) * 2.2, z + Math.cos(yaw) * 2.2), r: 1.8, label: 'Fernsehen (NEON TV)', fn: () => (typeof watchTV === 'function' ? watchTV() : news()) });
+}
+function kitchenAt(r, x, z, yaw, w = 4) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = yaw; r.g.add(g); const front = mat('#f2f0ec', { roughness: .4 }), top = new THREE.MeshPhysicalMaterial({ color: '#2a2a2e', roughness: .2, clearcoat: .8 });
+  box(w, .9, .65, front, 0, .45, 0, g); box(w + .05, .05, .7, top, 0, .92, 0, g); box(w, .7, .4, front, 0, 2.1, -.12, g); box(.9, 2, .7, mat('#cfd3d8', { metalness: .7, roughness: .25 }), w / 2 + .5, 1, 0, g);
+  cyl(.18, .18, .03, mat('#888', { metalness: 1, roughness: .2 }), -w / 4, .95, 0, g, 16); for (const s of [-1, 1]) cyl(.12, .12, .02, mat('#111'), w / 4 + s * .2, .95, 0, g, 16);
+  const wp = at(r, x, z); addBoxC(r.id, wp.x, wp.z, Math.abs(Math.cos(yaw)) * (w / 2 + 1) + Math.abs(Math.sin(yaw)) * .4, Math.abs(Math.sin(yaw)) * (w / 2 + 1) + Math.abs(Math.cos(yaw)) * .4);
+  interacts.push({ loc: r.id, pos: at(r, x + Math.sin(yaw) * 1.2 + Math.cos(yaw) * (w / 2 + .5), z + Math.cos(yaw) * 1.2 - Math.sin(yaw) * (w / 2 + .5)), r: 1.6, label: 'Kühlschrank', fn: () => openMenu('Kühlschrank', 'Alles gratis – ist ja deins.', [...drinkItems(['cola', 'water', 'beer', 'smoothie', 'coffee'], true), ...foodMenuItems(['sandwich', 'chips', 'snack'], true)]) });
+}
+function plantAt(r, x, z, s = 1) { cyl(.22 * s, .17 * s, .45 * s, mat('#e9e4da', { roughness: .6 }), x, .22 * s, z, r.g, 12); for (let k = 0; k < 7; k++) { const l = new THREE.Mesh(new THREE.SphereGeometry(.22 * s, 8, 6), mat('#2d6a4f', { roughness: .9 })); l.position.set(x + Math.cos(k) * .18 * s, (.6 + (k % 3) * .2) * s, z + Math.sin(k) * .18 * s); l.scale.set(1, 1.4, .6); r.g.add(l); } }
+function cityWindow(r, x, y, z, w, h, yaw = 0) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: skylineTex(), toneMapped: false })); m.position.set(x, y, z); m.rotation.y = yaw; r.g.add(m); for (let k = 0; k <= Math.round(w / 2.4); k++) box(.08, h, .08, mat('#1b1b1b', { metalness: .6 }), x + Math.cos(yaw) * (-w / 2 + k * w / Math.round(w / 2.4)), y, z - Math.sin(yaw) * (-w / 2 + k * w / Math.round(w / 2.4)), r.g); }
+function aptRooms() {
+  // STUDIO
+  { const r = room('apt1', 21, 14, 10, 3.4, new THREE.MeshPhysicalMaterial({ map: woodTex('#9a7552', [5, 4]), roughness: .4, clearcoat: .3 }), new THREE.MeshStandardMaterial({ color: '#cfc6b8', side: THREE.BackSide, roughness: .95 }), [[0, 3.1, 0, '#fff1d6', 14], [-4, 2.8, -2, '#ffd9a0', 7], [4, 2.8, 2, '#fff', 6]]); r.soft = .22;
+    cityWindow(r, 0, 1.8, -4.94, 9, 2.2); bedAt(r, -4.6, -2.6, 0, 1.6, '#3d5a80'); sofaAt(r, 2.5, 1.2, Math.PI, 2.4, '#5a5f66'); tvAt(r, 2.5, 4.9, Math.PI, 1.8); kitchenAt(r, 4.4, -4.5, 0, 2.2); plantAt(r, -6.2, 3.8); box(2.2, .05, 1.2, mat('#d8cfc2', { roughness: 1 }), 2.5, .03, 2.8, r.g);
+    interacts.push({ loc: 'apt1', pos: at(r, -6, 1), r: 1.6, label: 'Kleiderschrank', fn: clothMenu }); box(.6, 2.2, 1.6, mat('#f2f0ec', { roughness: .5 }), -6.65, 1.1, 1, r.g); }
+  // LOFT
+  { const brick = canvasTex(512, 256, (g, w, h) => { g.fillStyle = '#5a3326'; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 16) for (let x = (y / 16) % 2 * 24; x < w; x += 48) { g.fillStyle = `hsl(${12 + Math.random() * 8},${40 + Math.random() * 15}%,${30 + Math.random() * 12}%)`; g.fillRect(x + 1, y + 1, 46, 14); } }, [3, 2]);
+    const r = room('apt2', 22, 22, 14, 5.5, new THREE.MeshPhysicalMaterial({ color: '#8d8a86', roughness: .35, clearcoat: .5 }), new THREE.MeshStandardMaterial({ map: brick, side: THREE.BackSide, roughness: .95 }), [[0, 5, 0, '#ffe2b8', 26], [-7, 4.6, -3, '#ffd9a0', 14], [7, 4.6, 3, '#ffe8cc', 14]]); r.soft = .24;
+    cityWindow(r, 0, 2.6, -6.94, 18, 4); for (let x = -9; x <= 9; x += 3) { const b2 = box(.25, .35, 14, mat('#2a2a2a', { metalness: .5 }), x, 5.2, 0, r.g); }
+    sofaAt(r, -3, 1, Math.PI, 3.6, '#7a4a2a'); sofaAt(r, -6, -1.2, Math.PI / 2, 2.2, '#7a4a2a'); tvAt(r, -3, 6.9, Math.PI, 2.6); box(2.6, .05, 1.8, mat('#c9b48a', { roughness: 1 }), -3, .03, 2.8, r.g); box(1.4, .4, .8, mat('#2a1d14', { roughness: .4 }), -3, .2, 2.8, r.g);
+    bedAt(r, 7, -4, 0, 2, '#8a1c2b'); kitchenAt(r, 4, 5.9, Math.PI, 3.6); rb(r, 2.6, .95, 1, mat('#2a2a2e', { roughness: .25 }), 3, .48, 3); for (const sx of [-.8, .8]) { cyl(.2, .2, .05, mat('#111'), 3 + sx, .78, 2.1, r.g, 12); const s = addSeat('apt2', at(r, 3 + sx, 2.05).x, at(r, 3 + sx, 2.05).z, Math.PI, 'stool', 'Barhocker', .1); }
+    plantAt(r, -9.8, -5.8, 1.4); plantAt(r, 9.8, 5.8, 1.2); interacts.push({ loc: 'apt2', pos: at(r, 10, -1), r: 1.8, label: 'Kleiderschrank', fn: clothMenu }); box(.6, 2.4, 2.4, mat('#1b1b1b', { roughness: .4 }), 10.65, 1.2, -1, r.g);
+    // record player + neon sign
+    const ns = new THREE.Mesh(new THREE.PlaneGeometry(3, .8), new THREE.MeshBasicMaterial({ map: signTex('HOME SWEET HOME', null, '#00000000', '#ff3d8b', true), transparent: true, toneMapped: false })); ns.position.set(-10.9, 3, 2); ns.rotation.y = Math.PI / 2; r.g.add(ns); }
+  // PENTHOUSE
+  { const r = room('apt3', 23, 30, 20, 6, new THREE.MeshPhysicalMaterial({ color: '#b9b3aa', roughness: .15, clearcoat: .7 }), new THREE.MeshStandardMaterial({ color: '#a59d92', side: THREE.BackSide, roughness: .9 }), [[0, 5.6, 0, '#fff1d6', 30], [-10, 5, -5, '#ffd9a0', 16], [10, 5, 5, '#c9a0ff', 14]]); r.soft = .2;
+    cityWindow(r, 0, 3, -9.94, 28, 5.4); cityWindow(r, -14.94, 3, -2, 14, 5.4, Math.PI / 2);
+    sofaAt(r, -6, -2, 0, 5, '#efe9df'); sofaAt(r, -9.5, -5.2, Math.PI / 2, 2.6, '#efe9df'); box(3, .35, 1.6, new THREE.MeshPhysicalMaterial({ color: '#111', roughness: .05, clearcoat: 1 }), -6, .18, -4.4, r.g); tvAt(r, -6, 9.9, Math.PI, 3.6);
+    // whirlpool on the terrace corner
+    { const wp = at(r, 10, -6); cyl(2, 2, .7, mat('#e9e4da', { roughness: .3 }), 10, .35, -6, r.g, 32); const wat = new THREE.Mesh(new THREE.CircleGeometry(1.8, 32), new THREE.MeshPhysicalMaterial({ color: '#3fc6e0', roughness: .05, transmission: .3, emissive: '#1a8fb0', emissiveIntensity: .5 })); wat.rotation.x = -Math.PI / 2; wat.position.set(10, .66, -6); r.g.add(wat); addBoxC('apt3', wp.x, wp.z, 1.9, 1.9);
+      for (let k = 0; k < 4; k++) { const a = k / 4 * Math.PI * 2 + .4, sx = 10 + Math.cos(a) * 1.3, sz = -6 + Math.sin(a) * 1.3; const sp = at(r, sx, sz); const s = addSeat('apt3', sp.x, sp.z, Math.atan2(10 - sx, -6 - sz) + Math.PI, 'sit', 'In den Whirlpool', .15); s.exit = at(r, 10 + Math.cos(a) * 2.8, -6 + Math.sin(a) * 2.8); } }
+    bedAt(r, 10, 6, Math.PI, 2.4, '#1d3557'); kitchenAt(r, 2, 9.4, Math.PI, 5); rb(r, 3.4, .95, 1.1, new THREE.MeshPhysicalMaterial({ color: '#f4f1ea', roughness: .15, clearcoat: 1 }), 1.5, .48, 5.5);
+    // private bar
+    rb(r, 3, 1.1, .8, mat('#1b1712', { roughness: .3 }), -12, .55, 6); box(3.1, .05, .9, mat('#d4a94a', { metalness: 1, roughness: .25 }), -12, 1.12, 6, r.g);
+    interacts.push({ loc: 'apt3', pos: at(r, -12, 4.8), r: 1.8, label: 'Private Bar', fn: () => drinkMenu('Private Bar', 'Alles gratis – dein Penthouse.', ['champ', 'whisky', 'mojito', 'sekt', 'cola', 'water'], true) });
+    plantAt(r, -14, -9, 1.5); plantAt(r, 14, -9, 1.5); plantAt(r, 3.5, -9, 1.2); interacts.push({ loc: 'apt3', pos: at(r, 13.5, 1), r: 1.8, label: 'Begehbarer Kleiderschrank', fn: clothMenu }); box(.6, 2.6, 3, mat('#efe9df', { roughness: .5 }), 14.65, 1.3, 1, r.g);
+    { const pg = new THREE.Group(); pg.position.set(-11, 0, 0); pg.rotation.y = .8; r.g.add(pg); const pb = mat('#0b0b0d', { roughness: .15, metalness: .2 }); box(1.6, .35, 2.2, pb, 0, 1, 0, pg); for (const [a, b2] of [[-.7, -1], [.7, -1], [0, .9]]) cyl(.06, .06, .85, pb, a, .43, b2, pg, 8); box(1.5, .06, .25, mat('#f4f1ea'), 0, .98, 1.2, pg); const wp = at(r, -11, 0); addBoxC('apt3', wp.x, wp.z, 1.2, 1.3); }
+  }
+  for (const k of Object.keys(APTS)) { const r = rooms[k]; const ex = interacts.find(it => it.loc === k && it.fn === exitShop); if (ex) ex.label = 'Wohnung verlassen'; }
+  { const d = shopDoors.resid, it = d && interacts.find(it => it.loc === 'out' && it.pos === d.pos); if (it) { it.label = 'IRON RESIDENZ: Wohnungen'; it.fn = () => aptMenu('IRON RESIDENZ', 'resid'); } }
+}
+// construction sites (row of a block): crane, scaffolding, workers; finished -> facade + FOR SALE
+const siteFx = { jibs: [] };
+function buildSite(shop, i, j) {
+  const cx = i * S + S / 2, cz = j * S + S / 2, n = new V3(shop.side[0], 0, shop.side[1]); const row = new V3(cx, 0, cz).addScaledVector(n, CELL);
+  const W = shop.cells * CELL - 1, D = CELL - 1, s = shop.site, prog = siteProg(s), done = prog >= 1, fl = done ? s.floors : Math.max(0, Math.floor(s.floors * prog * 1.05));
+  const g = new THREE.Group(); g.position.copy(row).setY(.15); g.rotation.y = Math.atan2(n.x, n.z); world.add(g); const fz = D / 2;
+  const conc = mat('#9c9a95', { roughness: .95 }), steel = mat('#ffb000', { roughness: .5, metalness: .3 });
+  addBoxC('out', row.x, row.z, n.x ? D / 2 : W / 2, n.x ? W / 2 : D / 2);
+  const dateTxt = s.done.split('-').reverse().slice(0, 2).join('.') + '.';
+  if (done) {
+    const si = (i * 7 + j * 3 + 20) % STYLES.length, fac = FACADES[si], h = s.floors * 3.4;
+    const body = new THREE.Mesh(boxUV(W, h, D, 3.2, 3.4), [fac, fac, ROOF, ROOF, fac, fac]); body.position.y = 4.2 + h / 2; body.castShadow = body.receiveShadow = true; g.add(body);
+    box(W + .1, 4.2, D + .1, new THREE.MeshPhysicalMaterial({ color: '#1b2a3a', roughness: .08, metalness: .5, clearcoat: 1, emissive: '#0d1a26' }), 0, 2.1, 0, g); box(W + .5, .4, D + .5, mat('#e8e2d6'), 0, 4.3, 0, g);
+    box(3.2, 3.6, .2, mat('#c9a227', { metalness: .8, roughness: .3 }), 0, 1.8, fz + .06, g);
+    const sm = new THREE.MeshStandardMaterial({ map: signTex('ZU VERKAUFEN', `${s.flats} Wohnungen · ab ${fmt(APTS.apt1[1])}`, '#c1121f', '#ffffff'), emissive: '#ffffff', emissiveIntensity: .5 }); sm.emissiveMap = sm.map; const sg = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.25), sm); sg.position.set(0, 6.2, fz + .3); g.add(sg);
+    const nm = new THREE.Mesh(new THREE.PlaneGeometry(10, 1.4), new THREE.MeshBasicMaterial({ map: signTex(shop.name.replace('NEUBAU ', ''), 'Neubau · bezugsfertig', '#2b2f36', '#f1d18a'), toneMapped: false })); nm.position.set(0, 3.6 + .9, fz + .35); nm.scale.setScalar(.6); g.add(nm);
+    const door = row.clone().addScaledVector(n, D / 2 + 2.2); shopDoors[shop.id] = { pos: door, n };
+    interacts.push({ loc: 'out', door: true, dr: 2.1, dir: n.clone().negate(), pos: door, r: 2.6, label: `${shop.name.replace('NEUBAU ', '')}: Wohnungen ansehen`, fn: () => aptMenu(shop.name.replace('NEUBAU ', '') + ' – Neubau', shop.id) });
+    return;
+  }
+  // slab + built floors (concrete skeleton), the newest floors still open
+  box(W, .5, D, conc, 0, .25, 0, g);
+  for (let f = 0; f < fl; f++) { const y = .5 + f * 3.4; box(W - 1, .3, D - 1, conc, 0, y + 3.25, 0, g); for (const x of [-W / 2 + 1, -W / 4, 0, W / 4, W / 2 - 1]) for (const z of [-D / 2 + 1, D / 2 - 1]) box(.45, 3.1, .45, conc, x, y + 1.6, z, g);
+    if (f < fl - 2) { const wm = mat('#6f8796', { roughness: .2, metalness: .5 }); box(W - 1.2, 2.6, .1, wm, 0, y + 1.7, D / 2 - .9, g); } }
+  // scaffolding on the street side
+  const H = .5 + Math.max(1, fl) * 3.4 + 1; for (let x = -W / 2 + .5; x <= W / 2 - .5; x += 2.5) box(.08, H, .08, mat('#b8bcc0', { metalness: .7 }), x, H / 2, fz + .6, g);
+  for (let y = 2; y < H; y += 2) { box(W, .06, .06, mat('#b8bcc0', { metalness: .7 }), 0, y, fz + .6, g); box(W, .05, .7, mat('#8a6a3a', { roughness: 1 }), 0, y - .03, fz + .25, g); }
+  const netM = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ color: '#3a7a4a', transparent: true, opacity: .35, side: THREE.DoubleSide, depthWrite: false })); netM.position.set(0, H / 2, fz + .75); g.add(netM);
+  // fence with banner + gate
+  const banner = new THREE.MeshStandardMaterial({ map: signTex('IRON BAU', `${shop.name.replace('NEUBAU ', '')} · ${s.flats} Wohnungen · fertig am ${dateTxt}`, '#1b1b1b', '#ffb000'), roughness: .8 });
+  for (const sx of [-1, 1]) { const p = box(W / 2 - 2.5, 2.2, .1, banner, sx * (W / 4 + 1.25), 1.1, fz + 2.2, g); }
+  box(.1, 2.2, D + 4.4, mat('#d0d0d0', { metalness: .4 }), -W / 2, 1.1, 0, g); box(.1, 2.2, D + 4.4, mat('#d0d0d0', { metalness: .4 }), W / 2, 1.1, 0, g);
+  // progress board
+  const pct = Math.round(prog * 100); const board = new THREE.Mesh(new THREE.PlaneGeometry(4, 2.2), new THREE.MeshBasicMaterial({ map: canvasTex(512, 280, (c, w, h) => { c.fillStyle = '#ffb000'; c.fillRect(0, 0, w, h); c.fillStyle = '#1b1b1b'; c.font = 'bold 40px "Russo One"'; c.textAlign = 'center'; c.fillText('BAUFORTSCHRITT', w / 2, 60); c.fillRect(40, 100, w - 80, 60); c.fillStyle = '#3fd13a'; c.fillRect(46, 106, (w - 92) * prog, 48); c.fillStyle = '#1b1b1b'; c.font = 'bold 34px sans-serif'; c.fillText(`${pct} % · fertig am ${dateTxt}`, w / 2, 215); c.font = '24px sans-serif'; c.fillText('Danach: Wohnungen zu kaufen!', w / 2, 255); }), toneMapped: false })); board.position.set(W / 2 - 4, 3.2, fz + 2.3); g.add(board);
+  // tower crane: the jib turns slowly
+  const cpos = new V3(-W / 2 + 4, 0, -D / 2 + 3); const th = H + 14; for (const [a, b2] of [[-.6, -.6], [.6, -.6], [-.6, .6], [.6, .6]]) box(.12, th, .12, steel, cpos.x + a, th / 2, cpos.z + b2, g); for (let y = 2; y < th; y += 2) { box(1.3, .08, .08, steel, cpos.x, y, cpos.z - .6, g); box(1.3, .08, .08, steel, cpos.x, y, cpos.z + .6, g); }
+  g.updateMatrixWorld(true); const jw = new THREE.Vector3(); g.localToWorld(jw.copy(cpos).setY(th));
+  const jib = new THREE.Group(); jib.position.copy(jw); scene.add(jib); box(26, .9, .9, steel, 7, 0, 0, jib); box(8, .9, .9, steel, -5, 0, 0, jib); box(2.2, 1.6, 2, mat('#e9e4da'), -7, -.4, 0, jib); box(2, 1.8, 1.6, mat('#7a7a7a'), -8.5, -.9, 0, jib); box(1.6, 1.6, 1.6, mat('#ffb000'), 0, 1.2, 0, jib);
+  const cable = new THREE.Mesh(new THREE.CylinderGeometry(.03, .03, 1, 4), mat('#222')); jib.add(cable); const hook = box(1.8, .5, 1.8, mat('#6b4a2f'), 0, 0, 0, jib); siteFx.jibs.push({ jib, cable, hook, t: Math.random() * 10, th, reach: 12 });
+  // workers
+  for (let k = 0; k < 3; k++) { const w = makeCharacter('#ffb000'); const lp = new V3(-W / 2 + 6 + k * 7, .15, fz + 1.2); w.root.position.copy(g.localToWorld(lp)); w.root.rotation.y = Math.atan2(n.x, n.z) + Math.PI + CHAR_ROT; w.play(k === 1 ? 'walk' : 'idle', k === 1 ? 0 : 1); roomNPCs.push(w); }
+}
+function updateSites(dt) {
+  for (const s of siteFx.jibs) { s.t += dt; if (s.jib.position.distanceToSquared(player.pos) > 250 * 250) continue; s.jib.rotation.y = Math.sin(s.t * .07) * 1.4; const reach = 8 + (Math.sin(s.t * .13) * .5 + .5) * 12, drop = 6 + (Math.sin(s.t * .11) * .5 + .5) * (s.th - 10);
+    s.hook.position.set(reach, -drop, 0); s.cable.position.set(reach, -drop / 2, 0); s.cable.scale.y = drop; }
+}
+
 // ---------------------------------------------------------------- pedestrians
 const peds = [];
 const RING = S - 18;
@@ -4213,7 +4344,7 @@ function step(dt) {
   if (ride) updateRide(dt); else if (mini) me.ch.play('idle'); else if (me.mode === 'foot') updateFoot(dt);
   else { me.pos.copy(pc.pos); }
   if (me.mode !== 'foot' && me.seat) standUp(); if (me.mode !== 'foot' && me.consume) me.consume = null;
-  updateConsume(dt); updateOwner(dt); updateSpa(dt); updateFood(dt); updateDealer(dt); updatePuffs(dt); puffCheck(me.ch);
+  updateConsume(dt); updateOwner(dt); updateSpa(dt); updateFood(dt); updateDealer(dt); updateSites(dt); updatePuffs(dt); puffCheck(me.ch);
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
   if (!net.state.frozen) { updatePeds(dt); for (const n of roomNPCs) n.mixer.update(dt); }
   updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
@@ -4274,6 +4405,7 @@ async function boot() {
   buildInteriors();
   foodRooms();
   p9Rooms();
+  aptRooms();
   buildJail();
   buildSea();
   buildFunPark();
@@ -4299,7 +4431,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
