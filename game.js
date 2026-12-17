@@ -1330,7 +1330,7 @@ function seaViewTex() { // panorama behind the window: sea, sunset, palms
 // a seat the player can sit on (E). pose: sit | stool | lounge
 function addSeat(loc, wx, wz, yaw, pose, label, dy = 0) { const s = { loc, pos: new V3(wx, 0, wz), yaw, pose, dy }; seats.push(s); interacts.push({ loc, seat: true, pos: s.pos, r: 1.15, label: label || 'Hinsetzen', fn: () => sitDown(s) }); return s; }
 function sitDown(s) {
-  if (player.mode !== 'foot' || player.seat) return; if (s.needPass && !spa.pass) return toast('Erst ein Ticket an der Kasse kaufen (50 €).', '#ffb347'); if (seats.some(o => o !== s && o.taken && o.taken === 'me')) return;
+  if (player.mode !== 'foot' || player.seat) return; if (s.needPass && !spa.pass) return toast('Erst ein Ticket an der Kasse kaufen (50 €).', '#ffb347'); if (s.needKino && kino.ticket !== kinoNow().slot && !net.admin) return toast(`🎟️ Erst ein Kinoticket an der Kasse kaufen (${KINO_PRICE} €).`, '#ffb347'); if (seats.some(o => o !== s && o.taken && o.taken === 'me')) return;
   player.seat = s; s.taken = 'me'; player.pos.copy(s.pos); player.yaw = s.yaw; camYaw = s.yaw; toast('Du sitzt. W/A/S/D oder Leertaste = aufstehen', '#9fd8ff');
 }
 function standUp() { const s = player.seat; if (!s) return; s.taken = null; player.seat = null; if (s.exit) { player.pos.copy(s.exit); player.y = 0; return; } player.pos.x += Math.sin(s.yaw) * .9; player.pos.z += Math.cos(s.yaw) * .9; }
@@ -1602,14 +1602,22 @@ function buildOwnerVilla() {
 }
 // ---------- cinema films: short procedural films (canvas), looped
 const FILMS = [
-  { name: 'Neon Nights', len: '25 Min', kind: 'city' }, { name: 'Ozean der Stille', len: '24 Min', kind: 'ocean' },
-  { name: 'Sternenfahrt 3000', len: '26 Min', kind: 'space' }, { name: 'Die Drift-Legende', len: '23 Min', kind: 'race' },
+  { name: 'Neon Nights', len: '25 Min', kind: 'city', lines: ['Neon City, 3 Uhr nachts. Die Stadt schläft nie.', 'Taxifahrerin Mira findet eine vergessene Tasche.', 'Darin: ein Schlüssel und eine alte Karte.', '„Wem gehört das hier?“, fragt sie den Fahrgast.', 'Die Spur führt zum Hafen.', 'Jemand folgt ihr – mit ausgeschalteten Scheinwerfern.', 'Auf dem Dach des Neon-Towers fällt die Entscheidung.', 'Der Schlüssel öffnet… das alte Kino.', 'Dort wartet die Wahrheit über ihren Vater.', 'Die Sonne geht auf. Mira lächelt.'] },
+  { name: 'Ozean der Stille', len: '24 Min', kind: 'ocean', lines: ['Tief unter der Bucht beginnt eine andere Welt.', 'Ein junger Wal hat seine Familie verloren.', 'Die Fische zeigen ihm den Weg durch das Riff.', 'Doch ein Sturm zieht über das Meer.', 'Im Schutz der Felsen wartet er ab.', '„Hörst du das?“ – ein fernes Lied.', 'Er folgt dem Gesang durch das dunkle Wasser.', 'Ein Schiffswrack versperrt den Weg.', 'Zusammen mit den Delfinen schafft er es.', 'Endlich: die Familie ist wieder vereint.'] },
+  { name: 'Sternenfahrt 3000', len: '26 Min', kind: 'space', lines: ['Jahr 3000. Das Schiff „Iron Star“ startet.', 'Ziel: der rote Ringplanet am Rand der Galaxie.', 'Kapitänin Vega prüft die Instrumente.', 'Ein Meteoritenschauer! Schilde hoch!', 'Der Antrieb fällt aus. Stille an Bord.', 'Bordtechniker Juno kriecht in den Reaktor.', '„Noch zehn Sekunden… fünf… jetzt!“', 'Der Antrieb springt wieder an.', 'Der Planet ist zum Greifen nah.', 'Landung geglückt. Ein neues Kapitel beginnt.'] },
+  { name: 'Die Drift-Legende', len: '23 Min', kind: 'race', lines: ['Das große Rennen der Küstenstraße.', 'Kai fährt ein altes rotes Coupé.', 'Seine Gegner lachen über die Rostlaube.', 'Start! Die Reifen qualmen.', 'Erste Kurve – Kai driftet nach vorn.', 'Ein Motor kocht. Boxenstopp!', 'Seine Schwester repariert den Kühler.', 'Letzte Runde. Kopf an Kopf.', 'Der perfekte Drift durch die Haarnadel.', 'Zieleinfahrt! Die Legende ist geboren.'] },
+  { name: 'Lichter im Zauberwald', len: '25 Min', kind: 'wald', lines: ['Tief im Wald leuchten die Pilze.', 'Die kleine Lumi kann noch nicht leuchten.', 'Der alte Geisterbaum gibt ihr einen Rat.', '„Licht kommt von innen“, flüstert er.', 'Lumi wagt sich über den Wasserfall.', 'Ein Gewitter löscht alle Lichter im Wald.', 'Nur ein winziges Glühen bleibt übrig.', 'Es ist Lumi – sie leuchtet!', 'Sie bringt das Licht zurück in den Wald.', 'Der Zauberwald strahlt heller als je zuvor.'] },
+  { name: 'Der Coup von Neon Bay', len: '25 Min', kind: 'heist', lines: ['Der berühmteste Juwel der Stadt: der „Neon-Stern“.', 'Eine Bande plant den Diebstahl.', 'Kommissarin Brandt ahnt etwas.', 'Mitternacht. Der Alarm schweigt.', 'Der Stern ist weg!', 'Verfolgungsjagd durch die Innenstadt.', 'Blaulicht in jeder Straße.', 'Die Bande versteckt sich im Hafen.', 'Brandt stellt ihnen eine Falle.', 'Festnahme! Der Stern ist zurück im Museum.'] },
 ];
 function startFilm(k) { const C = ownFx.cinema; C.film = k; C.t0 = performance.now() / 1000; C.on = true; toast(`🎬 Jetzt läuft: ${FILMS[k].name}`, '#ffd28a'); }
 function drawCinema(t) {
   const C = ownFx.cinema; if (!C) return; const g = C.c.getContext('2d'), w = C.c.width, h = C.c.height;
   if (!C.on) { g.fillStyle = '#08070c'; g.fillRect(0, 0, w, h); g.textAlign = 'center'; g.fillStyle = '#ffd28a'; g.font = '64px "Russo One", Impact'; g.fillText('IRON KINO', w / 2, h / 2 - 10); g.font = '600 28px "Barlow Semi Condensed"'; g.fillStyle = '#b9a8c8'; g.fillText('Film wählen: E vor der Leinwand', w / 2, h / 2 + 40); C.tex.needsUpdate = true; return; }
-  const f = FILMS[C.film], tt = t - C.t0;
+  const f = FILMS[C.film], tt = (t - C.t0) % 1500;
+  drawFilm(g, w, h, f, tt);
+  C.tex.needsUpdate = true;
+}
+function drawFilm(g, w, h, f, tt) {
   if (f.kind === 'city') { const sky = g.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, '#0a0620'); sky.addColorStop(1, '#3b1d5c'); g.fillStyle = sky; g.fillRect(0, 0, w, h);
     for (let L = 0; L < 3; L++) { const sp = (L + 1) * 40, base = [h * .9, h * .8, h * .7][L]; for (let k = 0; k < 16; k++) { const bw = 70 + (k * 37 % 60), x = ((k * 97 - tt * sp) % (w + 200) + w + 200) % (w + 200) - 100, bh = 100 + (k * 53 % 180) * (1 - L * .25); g.fillStyle = ['#07060f', '#120f2a', '#1d1840'][L]; g.fillRect(x, base - bh, bw, bh + 200); for (let wy = base - bh + 10; wy < h; wy += 16) for (let wx = x + 6; wx < x + bw - 6; wx += 12) if ((wx * 7 + wy * 3 + k) % 5 < 2) { g.fillStyle = ['#ffd88a', '#9fd8ff', '#ff9ecb'][(wx + wy) % 3]; g.fillRect(wx, wy, 5, 7); } } }
     g.fillStyle = '#ff3d8b'; for (let k = 0; k < 6; k++) { const x = (tt * 300 + k * 180) % (w + 100) - 50; g.fillRect(x, h - 22, 30, 4); } }
@@ -1620,6 +1628,16 @@ function drawCinema(t) {
   else if (f.kind === 'space') { g.fillStyle = '#02010a'; g.fillRect(0, 0, w, h); for (let k = 0; k < 160; k++) { const a = k * 2.399, rr = ((k * 13 + tt * 60) % 600), x = w / 2 + Math.cos(a) * rr * 1.6, y = h / 2 + Math.sin(a) * rr * .8; g.fillStyle = '#fff'; const s = rr / 260; g.fillRect(x, y, s + .5, s + .5); }
     const px = w / 2 + Math.sin(tt * .2) * 200; const pg = g.createRadialGradient(px - 20, 150, 10, px, 170, 90); pg.addColorStop(0, '#ffcf8a'); pg.addColorStop(1, '#b0431a'); g.fillStyle = pg; g.beginPath(); g.arc(px, 170, 80, 0, 7); g.fill(); g.strokeStyle = 'rgba(255,220,180,.6)'; g.lineWidth = 6; g.beginPath(); g.ellipse(px, 170, 140, 26, -.2, 0, 7); g.stroke();
     g.fillStyle = '#dfe6ee'; const sx = w * .3 + Math.sin(tt) * 20, sy = h * .7 + Math.cos(tt * .8) * 10; g.beginPath(); g.moveTo(sx + 60, sy); g.lineTo(sx - 30, sy - 22); g.lineTo(sx - 30, sy + 22); g.fill(); g.fillStyle = '#19e3ff'; g.fillRect(sx - 44, sy - 6, 14, 12); }
+  else if (f.kind === 'wald') { const sky = g.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, '#04121a'); sky.addColorStop(1, '#0d3b3a'); g.fillStyle = sky; g.fillRect(0, 0, w, h);
+    for (let L = 0; L < 3; L++) for (let k = 0; k < 9; k++) { const x = ((k * 131 + L * 57 - tt * (8 + L * 14)) % (w + 160) + w + 160) % (w + 160) - 80, th = 160 + (k * 41 % 120) + L * 60; g.fillStyle = ['#062421', '#083330', '#0a4440'][L]; g.fillRect(x - 8 - L * 3, h - th, 16 + L * 6, th); g.beginPath(); g.arc(x, h - th, 50 + L * 18, 0, 7); g.fill(); }
+    for (let k = 0; k < 40; k++) { const x = (k * 97 + Math.sin(tt * .7 + k) * 30) % w, y = h * .3 + (k * 53 % (h * .6)) + Math.cos(tt + k) * 14, a = .4 + .6 * Math.abs(Math.sin(tt * 2 + k)); g.fillStyle = `rgba(${k % 2 ? '120,255,220' : '200,140,255'},${a})`; g.beginPath(); g.arc(x, y, 3 + (k % 3), 0, 7); g.fill(); }
+    const lx = w * .5 + Math.sin(tt * .4) * w * .3, ly = h * .55 + Math.sin(tt * 1.3) * 30; const lg = g.createRadialGradient(lx, ly, 2, lx, ly, 40); lg.addColorStop(0, 'rgba(180,255,240,1)'); lg.addColorStop(1, 'rgba(60,200,200,0)'); g.fillStyle = lg; g.beginPath(); g.arc(lx, ly, 40, 0, 7); g.fill(); }
+  else if (f.kind === 'heist') { g.fillStyle = '#05060c'; g.fillRect(0, 0, w, h); const gx = (tt * 220) % 120;
+    g.fillStyle = '#0d1222'; for (let k = 0; k < 10; k++) { const x = ((k * 140 - tt * 60) % (w + 140) + w + 140) % (w + 140) - 70; g.fillRect(x, h * .25, 90, h * .5); }
+    g.fillStyle = '#1a1d26'; g.fillRect(0, h * .72, w, h * .28); g.fillStyle = '#ffd23f'; for (let x = -gx; x < w; x += 120) g.fillRect(x, h * .84, 60, 5);
+    const cx = w * .55 + Math.sin(tt * .9) * 60; g.fillStyle = '#e8e8ea'; g.fillRect(cx - 70, h * .66, 140, 36); g.fillStyle = '#111'; g.fillRect(cx - 50, h * .6, 100, 22); g.fillStyle = '#ffeecc'; g.fillRect(cx + 62, h * .68, 10, 8);
+    const px = cx - 260 + Math.sin(tt * 1.4) * 40; g.fillStyle = '#16213e'; g.fillRect(px - 70, h * .66, 140, 36); g.fillStyle = '#fff'; g.fillRect(px - 50, h * .6, 100, 22); const bl = Math.floor(tt * 6) % 2; g.fillStyle = bl ? '#ff2a2a' : '#2a6bff'; g.fillRect(px - 20, h * .57, 18, 8); g.fillStyle = bl ? '#2a6bff' : '#ff2a2a'; g.fillRect(px + 2, h * .57, 18, 8);
+    g.fillStyle = `rgba(${bl ? '255,40,40' : '40,100,255'},.08)`; g.fillRect(0, 0, w, h); }
   else { g.fillStyle = '#1b1d22'; g.fillRect(0, 0, w, h); g.fillStyle = '#2f3238'; g.beginPath(); g.moveTo(w * .42, h * .35); g.lineTo(w * .58, h * .35); g.lineTo(w, h); g.lineTo(0, h); g.fill();
     g.fillStyle = '#ffd23f'; for (let k = 0; k < 8; k++) { const u = ((k / 8 + tt * .9) % 1), y = h * .35 + u * u * h * .65, ww = 4 + u * 24; g.fillRect(w / 2 - ww / 2, y, ww, 10 + u * 50); }
     const cx = w / 2 + Math.sin(tt * 1.3) * 120; g.fillStyle = '#b3121b'; g.fillRect(cx - 80, h - 140, 160, 70); g.fillStyle = '#111'; g.fillRect(cx - 70, h - 165, 140, 30); g.fillStyle = 'rgba(230,230,230,.35)'; for (let k = 0; k < 10; k++) { g.beginPath(); g.arc(cx - 90 - k * 14, h - 70 + Math.sin(tt * 9 + k) * 6, 12 + k * 3, 0, 7); g.fill(); } }
@@ -1627,7 +1645,10 @@ function drawCinema(t) {
   g.fillStyle = '#000'; g.fillRect(0, 0, w, 26); g.fillRect(0, h - 26, w, 26);
   const m = Math.floor(tt / 60) % 25, s = Math.floor(tt % 60); g.fillStyle = 'rgba(255,255,255,.75)'; g.font = '600 18px "Barlow Semi Condensed"'; g.textAlign = 'left'; g.fillText(`${f.name}  ·  ${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')} / 25:00`, 14, h - 8);
   if (tt < 5) { g.globalAlpha = Math.min(1, (5 - tt) / 2); g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = '72px "Russo One", Impact'; g.fillText(f.name.toUpperCase(), w / 2, h / 2); g.globalAlpha = 1; }
-  C.tex.needsUpdate = true;
+  // story subtitles: 10 chapters à 2:30, caption shown for the first 14 s of each chapter
+  if (f.lines) { const ch = Math.min(f.lines.length - 1, Math.floor(tt / 150)), ct = tt - ch * 150; g.textAlign = 'right'; g.fillStyle = 'rgba(255,210,138,.8)'; g.font = '600 16px "Barlow Semi Condensed"'; g.fillText(`Kapitel ${ch + 1}/${f.lines.length}`, w - 14, h - 8);
+    if (ct > 5 && ct < 19) { g.globalAlpha = Math.min(1, (ct - 5), 19 - ct); g.textAlign = 'center'; g.font = '600 24px "Barlow Semi Condensed"'; const tw = g.measureText(f.lines[ch]).width; g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(w / 2 - tw / 2 - 14, h - 76, tw + 28, 36); g.fillStyle = '#fff'; g.fillText(f.lines[ch], w / 2, h - 50); g.globalAlpha = 1; } }
+  if (tt > 1488) { g.fillStyle = `rgba(0,0,0,${Math.min(1, (tt - 1488) / 6)})`; g.fillRect(0, 0, w, h); g.textAlign = 'center'; g.fillStyle = '#ffd28a'; g.font = '48px "Russo One", Impact'; g.fillText('ENDE', w / 2, h / 2); }
 }
 const _fm = new THREE.Matrix4(), _fq = new THREE.Quaternion(), _fs = new V3(), _fp = new V3(), _fe = new THREE.Euler();
 function updateOwner(dt) {
@@ -3145,6 +3166,74 @@ function updateStage(dt) {
   if (a && (!s || s.id !== a.id)) { const ratio = Math.min(1, a.sec / Math.max(60, a.need)); const pay = Math.max(10, Math.round(SHOW_PAY * ratio)); stats.cash += pay; ding(); toast(`🎉 Show „${a.name}“ vorbei – danke fürs Dabeisein! +${fmt(pay)}`, '#7dffb0'); stage.att = null; updateHUD(); }
   else if (a) { if (inArea) { a.sec += dt; a.away = 0; } else { a.away += dt; if (a.away > 30) { const ratio = Math.min(1, a.sec / Math.max(60, a.need)); const pay = Math.max(5, Math.round(SHOW_PAY * ratio * .5)); stats.cash += pay; toast(`🚶 Früh gegangen: kleine Belohnung +${fmt(pay)} (bis zum Ende bleiben = ${SHOW_PAY} €)`, '#ffb347'); stage.att = null; updateHUD(); } } }
   else if (s && inArea && !stage.paid?.has(s.id)) { stage.att = { id: s.id, name: s.show[0], sec: 0, away: 0, need: s.left }; (stage.paid ||= new Set()).add(s.id); toast(`🎶 Du bist bei „${s.show[0]}“ live dabei! Bleib bis zum Ende für ${SHOW_PAY} €.`, '#ff3d8b'); }
+}
+
+// ---------------------------------------------------------------- NEON KINO: public cinema, films run synchronised for everyone (real clock, 25-min slots)
+SHOPS.push({ id: 'kino', name: 'NEON KINO', sub: 'Kino · 6 Filme · jede 25 Min ein neuer', block: [-1, -2], side: [0, 1], cells: 2, h: 13, wall: '#2a1530', accent: '#ffd28a', sign: ['#140812', '#ffd28a'], neon: true, icon: '🎬' });
+SHOP_WELCOME.kino = '🎬 Willkommen im NEON KINO – Ticket an der Kasse, dann Platz nehmen!';
+const KINO_LEN = 1500, KINO_PRICE = 8;
+const kino = { cv: null, g: null, tex: null, last: 0, ticket: null, poster: null, posterG: null, posterTex: null, posterSlot: -1, screenLight: null };
+function kinoNow() { const s = Date.now() / 1000, slot = Math.floor(s / KINO_LEN); return { slot, k: ((slot % FILMS.length) + FILMS.length) % FILMS.length, tt: s - slot * KINO_LEN, left: KINO_LEN - (s - slot * KINO_LEN) }; }
+function kinoProgram() { const n = kinoNow(); const L = []; for (let i = 0; i < 4; i++) { const st = new Date((n.slot + i) * KINO_LEN * 1000); L.push([st.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }), FILMS[(n.k + i) % FILMS.length].name, i === 0]); } return L; }
+function drawKinoPoster(g, W, H) {
+  const n = kinoNow(), f = FILMS[n.k]; g.fillStyle = '#140812'; g.fillRect(0, 0, W, H); g.strokeStyle = '#ffd28a'; g.lineWidth = 6; g.strokeRect(8, 8, W - 16, H - 16);
+  g.fillStyle = '#ffd28a'; g.font = 'bold 34px "Russo One", Impact'; g.textAlign = 'center'; g.fillText('JETZT IM KINO', W / 2, 54);
+  g.save(); g.beginPath(); g.rect(24, 74, W - 48, 210); g.clip(); drawFilm(g, W, 360, f, 600 + n.k * 37); g.restore(); g.fillStyle = '#140812'; g.fillRect(24, 284, W - 48, 4);
+  g.fillStyle = '#fff'; g.font = 'bold 30px "Russo One", Impact'; g.fillText(f.name, W / 2, 330); g.fillStyle = '#b9a8c8'; g.font = '600 20px "Barlow Semi Condensed"';
+  kinoProgram().forEach(([t, nm, cur], i) => { g.fillStyle = cur ? '#ffd28a' : '#b9a8c8'; g.fillText(`${t}  ${nm}${cur ? '  ● läuft' : ''}`, W / 2, 372 + i * 28); });
+}
+function kinoRoom() {
+  const W = 24, D = 30, H = 10;
+  const r = room('kino', 26, W, D, H, mat('#2b0f1e', { roughness: .95 }), new THREE.MeshStandardMaterial({ color: '#3a1626', side: THREE.BackSide, roughness: 1 }), [[0, 8, 5, '#ffcf9a', 30], [-7, 4.5, 10, '#ffd9a0', 18], [0, 8, -9, '#b890ff', 12]]); r.soft = .3;
+  // screen (dynamic canvas)
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 440; kino.cv = cv; kino.g = cv.getContext('2d'); kino.tex = new THREE.CanvasTexture(cv); kino.tex.colorSpace = THREE.SRGBColorSpace;
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(19, 8.2), new THREE.MeshBasicMaterial({ map: kino.tex, toneMapped: false })); scr.position.set(0, 5.4, -D / 2 + .35); r.g.add(scr);
+  box(20, 9.2, .3, mat('#0b0b0d', { roughness: .9 }), 0, 5.4, -D / 2 + .15, r.g); box(22, .6, 1.4, mat('#14080e'), 0, .3, -D / 2 + 1.2, r.g);
+  for (const s of [-1, 1]) { box(1.5, 9.6, .4, mat('#7a1020', { roughness: .85 }), s * 10.6, 4.8, -D / 2 + .5, r.g); for (let k = 0; k < 4; k++) box(.9, 1.3, .6, mat('#0d0d0f'), s * 11.3, 1 + k * 1.6, -D / 2 + 2.4, r.g); }
+  kino.screenLight = new THREE.PointLight('#9fb8ff', 0, 30, 1.6); kino.screenLight.position.set(0, 5, -D / 2 + 6); r.g.add(kino.screenLight);
+  // carpeted aisle lights + wall sconces
+  for (let z = -D / 2 + 4; z < D / 2 - 3; z += 2.2) for (const x of [-1.2, 1.2]) box(.12, .04, .3, new THREE.MeshBasicMaterial({ color: '#ffb45a', toneMapped: false }), x, .03, z, r.g);
+  for (let z = -8; z <= 8; z += 5.3) for (const s of [-1, 1]) box(.12, .5, .7, new THREE.MeshBasicMaterial({ color: '#ff9a5a', toneMapped: false }), s * (W / 2 - .1), 3.6, z, r.g);
+  // seats: 6 rows à 2×4, stepped floor (risers), instanced cushions
+  const rows = 6, perSide = 4, seatsN = rows * perSide * 2; const cush = new THREE.InstancedMesh(new THREE.BoxGeometry(.78, .22, .7), mat('#d01f3a', { roughness: .6 }), seatsN), back = new THREE.InstancedMesh(new THREE.BoxGeometry(.78, .9, .14), mat('#9a0f25', { roughness: .7 }), seatsN), arm = new THREE.InstancedMesh(new THREE.BoxGeometry(.1, .5, .7), mat('#1a1a1e'), seatsN);
+  const m4 = new THREE.Matrix4(); let n = 0;
+  for (let row = 0; row < rows; row++) { const z = -4 + row * 2.1, y = row * .32; if (row) rb(r, W - 2, y, 2.1, mat('#240c18', { roughness: 1 }), 0, y / 2, z + .1, false);
+    for (const side of [-1, 1]) for (let k = 0; k < perSide; k++) { const x = side * (2.2 + k * .95);
+      cush.setMatrixAt(n, m4.makeTranslation(x, y + .45, z)); back.setMatrixAt(n, m4.makeTranslation(x, y + .85, z + .38)); arm.setMatrixAt(n, m4.makeTranslation(x + .44, y + .5, z)); n++;
+      const wp = at(r, x, z); const st = addSeat('kino', wp.x, wp.z, Math.PI, 'sit', '🎬 Platz nehmen', y + .03); st.needKino = true; } }
+  for (const im of [cush, back, arm]) { im.instanceMatrix.needsUpdate = true; r.g.add(im); }
+  // a few guests watching
+  const rng = hashRng('kino'); for (let k = 0; k < (Q.photo ? 9 : 5); k++) { const row = 1 + Math.floor(rng() * 5), side = rng() < .5 ? -1 : 1, kk = Math.floor(rng() * 4); const nn = npcAt(r, side * (2.2 + kk * .95), -4 + row * 2.1, Math.PI, 'idle', pick(['#ff9ecb', '#9ee8ff', '#ffe08a', '#c3a6ff'])); nn.root.position.y = row * .32 + .03; nn.setPose?.('sit', k % 3 === 0 ? 'eat' : null, k % 3 === 0 ? 'chips' : null); }
+  // ticket + snack counter near the entrance
+  rb(r, 6, 1.1, 1.1, mat('#1a0b14', { roughness: .4 }), -7, .55, D / 2 - 5); box(6.1, .06, 1.2, mat('#ffd28a', { metalness: .6, roughness: .3 }), -7, 1.12, D / 2 - 5, r.g); npcAt(r, -7, D / 2 - 6.2, 0, 'idle', '#ffd28a');
+  { const pc = canvasTex(512, 256, (g, w, h) => { g.fillStyle = '#140812'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffd28a'; g.font = 'bold 40px "Russo One", Impact'; g.fillText('KASSE · SNACKS', 24, 58); g.fillStyle = '#fff'; g.font = '28px sans-serif'; ['🎟️ Ticket ' + KINO_PRICE + ' €', '🍿 Popcorn 4 €', '🥤 Cola 2 €', '🍫 Nachos 5 €'].forEach((t, i) => g.fillText(t, 30, 110 + i * 38)); });
+    const pm = new THREE.Mesh(new THREE.PlaneGeometry(4, 2), new THREE.MeshBasicMaterial({ map: pc, toneMapped: false })); pm.position.set(-7, 3.4, D / 2 - 6.8); r.g.add(pm); }
+  // popcorn machine
+  { const pg = new THREE.Group(); pg.position.set(-9.3, 1.12, D / 2 - 5); r.g.add(pg); box(.8, .9, .7, new THREE.MeshStandardMaterial({ color: '#ffe9a8', emissive: '#ffcf5a', emissiveIntensity: .6, transparent: true, opacity: .8 }), 0, .45, 0, pg); box(.85, .15, .75, mat('#c4122b'), 0, .95, 0, pg); }
+  interacts.push({ loc: 'kino', pos: at(r, -7, D / 2 - 3.6), r: 2.6, label: '🎟️ Kasse: Ticket & Snacks', fn: kinoMenu });
+  interacts.push({ loc: 'kino', pos: at(r, 0, D / 2 - 4), r: 2, label: '📋 Kinoprogramm', fn: () => toast('🎬 Programm: ' + kinoProgram().map(([t, nm, c]) => `${t} ${nm}${c ? ' (läuft)' : ''}`).join(' · '), '#ffd28a') });
+  // marquee poster at the facade
+  const d = shopDoors.kino; if (d) { const pc = document.createElement('canvas'); pc.width = 400; pc.height = 500; kino.posterG = pc.getContext('2d'); kino.posterTex = new THREE.CanvasTexture(pc); kino.posterTex.colorSpace = THREE.SRGBColorSpace;
+    const pm = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 4), new THREE.MeshBasicMaterial({ map: kino.posterTex, toneMapped: false })); const p = d.pos.clone().addScaledVector(d.n, -.02); const sd = new V3(d.n.z, 0, -d.n.x); pm.position.set(p.x + sd.x * 4.2, 2.6, p.z + sd.z * 4.2); pm.rotation.y = Math.atan2(d.n.x, d.n.z); pm.userData.dyn = true; scene.add(pm); kino.poster = pm;
+    drawKinoPoster(kino.posterG, 400, 500); kino.posterTex.needsUpdate = true; kino.posterSlot = kinoNow().slot; }
+}
+function kinoMenu() {
+  const n = kinoNow(), f = FILMS[n.k], has = kino.ticket === n.slot;
+  openMenu('NEON KINO – Kasse', `Jetzt: ${f.name} · noch ${Math.ceil(n.left / 60)} Min${has ? ' · Ticket ✓' : ''}`, [
+    has ? ['🎟️ Ticket schon gekauft ✓', 0, () => {}] : [`🎟️ Ticket „${f.name}“`, KINO_PRICE, () => { kino.ticket = n.slot; toast(`🎟️ Viel Spaß bei „${f.name}“! Such dir einen Platz.`, '#ffd28a'); }, 'card'],
+    ['🍿 Popcorn', 4, () => consume('popcorn', 'Popcorn', 'chips', 5, 15, 0, 'eat'), 'card'],
+    ['🍫 Nachos mit Käse', 5, () => consume('nachos', 'Nachos', 'chips', 5, 20, 0, 'eat'), 'card'],
+    ['🥤 Cola groß', 2, () => consume('cola', 'Cola', 'cola', 4, 10, 0), 'card'],
+    ['💧 Wasser', 1.5, () => consume('water', 'Wasser', 'beer', 2, 8, 0), 'card'],
+  ]);
+}
+function updateKino(dt) {
+  const now = performance.now(), n = kinoNow();
+  if (player.loc === 'kino' && kino.g && now - kino.last > (Q.photo ? 66 : 110)) { kino.last = now; const f = FILMS[n.k]; drawFilm(kino.g, 1024, 440, f, n.tt); kino.tex.needsUpdate = true;
+    const px = kino.g.getImageData(512, 220, 1, 1).data; kino.screenLight.color.setRGB(.3 + px[0] / 400, .3 + px[1] / 400, .35 + px[2] / 400); kino.screenLight.intensity = n.tt > 1488 ? 0 : 14;
+    if (player.seat?.needKino && kino.ticket !== n.slot && !net.admin) { kino.ticket = null; standUp(); toast('🎬 Der Film ist zu Ende. Neues Ticket an der Kasse!', '#ffd28a'); }
+    if (player.seat?.needKino && kino.reward !== n.slot && n.tt > 1440) { kino.reward = n.slot; stats.fun = Math.min(100, stats.fun + 25); updateHUD(); toast('🍿 Toller Film! Spaß +25', '#ffd28a'); } }
+  if (kino.posterTex && n.slot !== kino.posterSlot && player.loc === 'out') { kino.posterSlot = n.slot; drawKinoPoster(kino.posterG, 400, 500); kino.posterTex.needsUpdate = true; }
 }
 
 // ---------------------------------------------------------------- pedestrians
@@ -4675,7 +4764,7 @@ function step(dt) {
   updateConsume(dt); updateOwner(dt); updateSpa(dt); updateFood(dt); updateDealer(dt); updateSites(dt); updatePuffs(dt); puffCheck(me.ch);
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
   if (!net.state.frozen) { updatePeds(dt); for (const n of roomNPCs) n.mixer.update(dt); }
-  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateWald(dt); updateTVStation(dt); updateTalk(dt); updateRp(dt); updateStage(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
+  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateWald(dt); updateTVStation(dt); updateKino(dt); updateTalk(dt); updateRp(dt); updateStage(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
   if (!!SKINS[mySkin()]?.suit !== !!me.ch.suit && (REAL.m.length + REAL.f.length)) rebuildPlayer();
   player.ch.setLook(mySkin(), frozenMe()); player.ch.setScarf(myScarf && hasScarf()); setAccOn(player.ch, accStr());
   if (coins.length) { const p = me.mode === 'car' ? pc.pos : me.pos; const t2 = performance.now() / 1000;
@@ -4736,6 +4825,7 @@ async function boot() {
   aptRooms();
   tvRooms();
   jobRoom();
+  kinoRoom();
   buildJail();
   buildSea();
   buildFunPark();
@@ -4763,7 +4853,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { stage, stageShow, berlinNow, STAGE, talkTo, nearestPed, rpStart, rpStop, get rp() { return rp; }, jobMenu, findInteract, peds, watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { kino, kinoNow, kinoMenu, sitDown, seats, FILMS, stage, stageShow, berlinNow, STAGE, talkTo, nearestPed, rpStart, rpStop, get rp() { return rp; }, jobMenu, findInteract, peds, watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
