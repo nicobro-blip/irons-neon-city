@@ -30,6 +30,8 @@ const CAR_ROT = 0, CHAR_ROT = 0, BLD_ROT = 0;
 const QUAL = { low: { name: 'Niedrig', pr: 1, sh: 0, post: false, ao: false, photo: false, rain: 1200, pl: 0, peds: 16, traffic: 6, cull: 55 }, mid: { name: 'Mittel', pr: 1.25, sh: 2048, post: true, ao: false, photo: true, rain: 4000, pl: 2, peds: 24, traffic: 9, cull: 75 }, ultra: { name: 'Ultra', pr: 2, sh: 4096, post: true, ao: true, photo: true, rain: 9000, pl: 4, peds: 32, traffic: 10, cull: 110 } };
 const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && innerWidth < 1100);
 let qName = IS_MOBILE ? 'low' : 'mid'; try { qName = localStorage.getItem('inc-quality') || qName; } catch (e) { } if (!QUAL[qName]) qName = 'mid';
+// ?bench (or ?bench=low|mid|ultra) runs a fixed 30 s camera route and prints a one-line performance summary
+const BENCH_Q = new URLSearchParams(location.search).get('bench'); const BENCH_ON = BENCH_Q !== null; if (BENCH_ON && QUAL[BENCH_Q]) qName = BENCH_Q;
 const Q = { ...QUAL[qName] }; if (window.claude) Q.photo = false; // the claude.ai copy ships without the photo textures and the sports car
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: !Q.post, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, Q.pr));
@@ -2274,7 +2276,7 @@ function makeProcCharacter(shirt, rng = Math.random, gender) {
   const ch = { root, anim: 'idle', ts: 1,
     play(name, ts = 1) { ch.anim = name; ch.ts = ts; },
     mixer: { update(dt) {
-      t += dt * Math.abs(ch.ts || 1); const a = ch.anim, dir = (ch.ts || 1) < 0 ? -1 : 1;
+      if (bench.on && dt > 0) bench.mixers.add(ch); t += dt * Math.abs(ch.ts || 1); const a = ch.anim, dir = (ch.ts || 1) < 0 ? -1 : 1;
       let bob = 0;
       if (a === 'walk' || a === 'swim') { const ph = t * 5.2 * dir; legs.forEach((l, k) => { const s2 = Math.sin(ph + k * Math.PI); l.hip.rotation.x = s2 * .55; l.knee.rotation.x = Math.max(0, -Math.cos(ph + k * Math.PI)) * .8; }); arms.forEach((m, k) => { m.sh.rotation.x = -Math.sin(ph + k * Math.PI) * .45; m.sh.rotation.z = m.sx * .06; m.el.rotation.x = -.35; }); bob = Math.abs(Math.sin(ph)) * .04; }
       else if (a === 'dance') { const ph = t * 6.5; legs.forEach((l, k) => { const u = Math.max(0, Math.sin(ph + k * Math.PI)); l.hip.rotation.x = -u * .55; l.knee.rotation.x = u * 1.1; }); arms.forEach((m, k) => { m.sh.rotation.x = -2.7 + Math.sin(ph * 2 + k * Math.PI) * .45; m.sh.rotation.z = m.sx * (.45 + Math.sin(ph) * .35); m.el.rotation.x = -.7 + Math.sin(ph * 2) * .35; }); bob = Math.abs(Math.sin(ph)) * .1; body.rotation.y = Math.sin(ph * .5) * 1.1; }
@@ -2405,7 +2407,7 @@ function makeRealCharacter(shirt, rng = Math.random, gender, suit) {
       a.timeScale = (ts < 0 && name === 'walk' ? -1 : 1) * scale;
       if (cur !== a) { a.reset().fadeIn(.2).play(); if (cur) cur.fadeOut(.2); cur = a; }
     },
-    mixer: { update(dt) { if (!root.visible) return; const d2 = root.position.distanceToSquared(camera.position); if (d2 > 14000 && (ch.skip = (ch.skip || 0) + 1) % 4) return; const st = d2 > 14000 ? dt * 4 : dt; mixer.update(st); applyPose(ch, st, n => bones[n], model); } } };
+    mixer: { update(dt) { if (!root.visible) return; const d2 = root.position.distanceToSquared(camera.position); if (d2 > 14000 && (ch.skip = (ch.skip || 0) + 1) % 4) return; const st = d2 > 14000 ? dt * 4 : dt; if (bench.on && dt > 0) bench.mixers.add(ch); mixer.update(st); applyPose(ch, st, n => bones[n], model); } } };
   poseCtl(ch, n => bones[n]); ch.fixItem = it => { it.position.set(0, .085, .035); };
   ch.setLook = (sk, ice) => { const key = (ice ? 'ice' : '') + '|' + (sk || 'normal'); if (ch.look === key) return; ch.look = key; ch.ice = !!ice;
     const S = SKINS[sk] || {}; for (const [o, role, base] of parts) { const r = role === 'face' ? null : role; o.material = ice ? ICE : (r && (S[r] || ((r === 'jacket' || r === 'shirt') && S.cloth))) || base; } };
@@ -5113,7 +5115,7 @@ function fpsTick(dt) {
   perf.acc += dt; perf.n++; if (perf.acc < .5) return;
   perf.fps = perf.n / perf.acc; perf.acc = 0; perf.n = 0;
   const el = $('fps'); if (el) { el.style.display = perf.show && started ? 'block' : 'none'; el.textContent = `${Math.round(perf.fps)} FPS`; el.style.color = perf.fps >= 50 ? '#7dffb0' : perf.fps >= 30 ? '#ffd23f' : '#ff6b6b'; }
-  if (!started || document.hidden) return;
+  if (!started || document.hidden || bench.on) return;
   const want = qName === 'ultra' ? 50 : 35;
   if (perf.fps < want) { perf.low += .5; perf.high = 0; } else if (perf.fps > want + 15) { perf.high += .5; perf.low = 0; } else { perf.low = perf.high = 0; }
   if (perf.low >= 4 && perf.level < 3) { perf.level++; perf.low = 0; perf.lastDrop = performance.now(); applyPerfLevel(true); }
@@ -5137,11 +5139,15 @@ function gpuHint() {
   } catch (e) { }
 }
 function frame() {
-  let left = Math.min(clock.getDelta(), .1); const dt = left; fpsTick(dt);
+  const fT0 = performance.now(); if (bench.on) benchBegin();
+  const raw = clock.getDelta(); let left = Math.min(raw, .1); const dt = left; fpsTick(dt);
   pollPad();
   if (started) { let n = 0; while (left > 1e-4 && n++ < 3) { const h = Math.min(left, 1 / 30); step(h); left -= h; } }
+  if (bench.on) benchCam(dt);
   cullChars();
+  const fT1 = performance.now();
   if (composer) { grade.uniforms.uTime.value = performance.now() % 1000; composer.render(); } else renderer.render(scene, camera);
+  if (bench.on) benchEnd(raw, fT1 - fT0, performance.now() - fT0);
   requestAnimationFrame(frame);
 }
 function step(dt) {
@@ -5213,6 +5219,69 @@ function step(dt) {
   hudT += dt; if (hudT > .1) { hudT = 0; updateHUD(); drawMap(); }
 }
 
+
+// ---------------------------------------------------------------- benchmark (?bench)
+// Budgets: limits per frame that the game should stay under on the "Mittel" setting. Checked at the end of every bench run.
+const BUDGET = { calls: 900, tris: 2.5e6, anim: 30, js: 6, fps1: 50 };
+const bench = { on: false, t: 0, warm: 2.5, dur: 30, rows: [], phase: '', mixers: new Set() };
+function benchStart() {
+  started = true; $('start').style.display = 'none'; $('hud').style.display = 'block';
+  initAudio(); if (audio.ctx) audio.muted = true; clock.getDelta(); // no network: a bench run never joins the live world
+  try { const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); perf.gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); } catch (e) { perf.gpu = '?'; }
+  if (player.mode === 'car') toggleCar(); player.mode = 'foot'; player.ch.root.visible = false;
+  perf.level = 0; applyPerfLevel(false); renderer.info.autoReset = false;
+  const el = document.createElement('div'); el.id = 'benchBox'; el.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:99;background:rgba(10,8,20,.88);color:#fff;font:600 14px system-ui;padding:10px 16px;border-radius:12px;border:2px solid #19e3c6;max-width:94vw;text-align:center;white-space:pre-wrap';
+  el.textContent = '⏱ Benchmark läuft … bitte nichts drücken'; document.body.appendChild(el); bench.el = el;
+  bench.on = true; bench.t = -bench.warm;
+}
+function benchBegin() { renderer.info.reset(); bench.mixers.clear(); }
+// route: 0-10 s flight over the city, 10-20 s drive through traffic, 20-30 s inside the cinema
+function benchCam(dt) {
+  bench.t += dt; const t = Math.max(0, bench.t), me = player, pc = cars[0];
+  if (t < 10) {
+    if (me.loc !== 'out') applyLocation('out'); bench.phase = 'Stadt';
+    const k = t / 10, x = -150 + k * 230, z = -110 + k * 70;
+    me.pos.set(x + 20, 0, z + 25); camera.position.set(x, 16 - k * 8, z); camera.lookAt(x + 40, 2, z + 50);
+  } else if (t < 20) {
+    if (me.loc !== 'out') applyLocation('out'); bench.phase = 'Fahrt';
+    const k = (t - 10) / 10, x = -160 + k * 260; // 26 m/s along the main road, among the traffic
+    pc.pos.set(x, pc.pos.y, 3.5); pc.heading = Math.PI / 2; pc.vel.set(0, 0, 0); syncCar(pc);
+    me.pos.set(x, 0, 3.5); camera.position.set(x - 9, 3.6, 3.5); camera.lookAt(x + 12, 1.2, 3.5);
+  } else {
+    if (me.loc !== 'kino') { applyLocation('kino'); me.pos.copy(rooms.kino.spawn); } bench.phase = 'Laden';
+    const r = rooms.kino, a = Math.PI + Math.sin((t - 20) / 10 * Math.PI) * 1.1, p = r.spawn;
+    camera.position.set(p.x, 1.7, p.z); camera.lookAt(p.x + Math.sin(a) * 10, 1.5, p.z + Math.cos(a) * 10);
+  }
+  camera.fov = 62; camera.updateProjectionMatrix();
+}
+function benchEnd(dt, upd, js) {
+  if (bench.t < 0) return;
+  const i = renderer.info.render; bench.rows.push({ dt, upd, js, calls: i.calls, tris: i.triangles, anim: bench.mixers.size, ph: bench.phase });
+  if (bench.t >= bench.dur) benchReport();
+}
+function benchReport() {
+  bench.on = false; renderer.info.autoReset = true;
+  const R = bench.rows, n = R.length, avg = f => R.reduce((s, r) => s + f(r), 0) / n, max = f => R.reduce((m, r) => Math.max(m, f(r)), 0);
+  const fps = n / R.reduce((s, r) => s + r.dt, 0), worst = R.map(r => r.dt).sort((a, b) => b - a), k1 = Math.max(1, Math.round(n / 100));
+  const low1 = 1 / (worst.slice(0, k1).reduce((s, v) => s + v, 0) / k1);
+  const ph = ['Stadt', 'Fahrt', 'Laden'].map(p => { const q = R.filter(r => r.ph === p); return `${p} ${Math.round(q.length / q.reduce((s, r) => s + r.dt, 0) || 0)}`; }).join(' / ');
+  const v = { fps, low1, calls: avg(r => r.calls), callsMax: max(r => r.calls), tris: avg(r => r.tris), trisMax: max(r => r.tris), js: avg(r => r.js), upd: avg(r => r.upd), jsMax: max(r => r.js), anim: avg(r => r.anim), animMax: max(r => r.anim) };
+  const M = x => (x / 1e6).toFixed(2) + ' M';
+  const line = `BENCH ${Q.name} ${innerWidth}x${innerHeight}@${renderer.getPixelRatio()} | FPS Ø ${v.fps.toFixed(1)} · 1%-Low ${v.low1.toFixed(1)} (${ph}) | Draw Calls Ø ${Math.round(v.calls)} max ${v.callsMax} | Dreiecke Ø ${M(v.tris)} max ${M(v.trisMax)} | JS Ø ${v.js.toFixed(1)} ms (Update ${v.upd.toFixed(1)}) max ${v.jsMax.toFixed(1)} | Figuren animiert Ø ${Math.round(v.anim)} max ${v.animMax} | GPU ${perf.gpu}`;
+  const over = [];
+  if (v.callsMax > BUDGET.calls) over.push(`Draw Calls ${v.callsMax} > ${BUDGET.calls}`);
+  if (v.trisMax > BUDGET.tris) over.push(`Dreiecke ${M(v.trisMax)} > ${M(BUDGET.tris)}`);
+  if (v.animMax > BUDGET.anim) over.push(`animierte Figuren ${v.animMax} > ${BUDGET.anim}`);
+  if (v.js > BUDGET.js) over.push(`JS ${v.js.toFixed(1)} ms > ${BUDGET.js} ms`);
+  if (v.low1 < BUDGET.fps1) over.push(`1%-Low ${v.low1.toFixed(0)} < ${BUDGET.fps1} FPS`);
+  const soft = /swiftshader|basic render|llvmpipe|software/i.test(perf.gpu || ''), weak = /intel|uhd|iris/i.test(perf.gpu || '');
+  const full = line + (over.length ? `\n⚠️ Über Budget: ${over.join(', ')}` : '\n✅ Alle Budgets eingehalten') + (soft ? '\n⚠️ Browser rendert OHNE Grafikkarte (Software)!' : weak ? '\n⚠️ Browser nutzt den Onboard-Grafikchip, nicht die RTX!' : '');
+  console.log(full); window.__bench = { line, v, over, budget: BUDGET };
+  bench.el.textContent = full; bench.el.style.borderColor = over.length ? '#ffb347' : '#7dffb0';
+  const b = document.createElement('button'); b.textContent = '📋 Kopieren'; b.style.cssText = 'display:block;margin:8px auto 0;padding:6px 14px;border-radius:8px;border:0;font:700 14px system-ui;cursor:pointer';
+  b.onclick = () => navigator.clipboard?.writeText(full).then(() => b.textContent = '✓ Kopiert'); bench.el.appendChild(b);
+}
+
 // ---------------------------------------------------------------- boot
 async function boot() {
   await document.fonts?.load?.('40px "Russo One"').catch(() => { });
@@ -5255,12 +5324,13 @@ async function boot() {
   player.outsidePos = { pos: shopDoors.bank.pos.clone(), yaw: 0 };
   buildAtmosphere(); setupPost(); applyOutdoor();
   drawMapBg(); updateHUD();
-  const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
+  const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen'; if (BENCH_ON) setTimeout(start, 300);
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
   window.__game = { GEAR, toggleBoard, toggleCarFly, buyCar, waterAt, NCI, renderPhone, codePad, setJail, freeJail, jailTick, isInsult, censor, insultStrike, adminCop, hostCopJail, MY_KEY, wache, cop, startRowdy, traffic, updateCops, kino, kinoNow, kinoMenu, sitDown, seats, FILMS, stage, stageShow, berlinNow, STAGE, talkTo, nearestPed, rpStart, rpStop, get rp() { return rp; }, jobMenu, findInteract, peds, watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
+  if (BENCH_ON) return benchStart();
   started = true; $('start').style.display = 'none'; $('hud').style.display = 'block'; if (!perf.hinted) { perf.hinted = true; setTimeout(gpuHint, 2500); }
   initAudio(); clock.getDelta(); updateNetUI();
   toast("Willkommen in iron´s neon city! Fahr los mit W, drifte mit der Leertaste.");
