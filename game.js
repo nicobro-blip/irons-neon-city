@@ -3097,6 +3097,56 @@ function jobRoom() {
   interacts.push({ loc: 'jobs', pos: at(r, 0, -2.2), r: 3, label: '💼 Job aussuchen', fn: jobMenu });
 }
 
+// ---------------------------------------------------------------- NEON ARENA: open-air stage at the promenade, live shows daily 10–16 and 20–23 (Berlin time), cash reward
+const STAGE = new V3(240, 0, -92), STAGE_SLOTS = [[10, 16], [20, 23]], SHOW_MIN = 30, SHOW_PAY = 150;
+const SHOWS = [['DJ NOVA', 'Neon Bass Set', '#19e3c6', 'dj'], ['THE IRON BAND', 'Live-Rock aus Neon City', '#ff3d8b', 'band'], ['LUNA', 'Pop-Konzert', '#ffd23f', 'sing'], ['STREET MOVES', 'Tanz-Show', '#b66bff', 'dance'], ['MC KILOWATT', 'Rap & Beats', '#ff7a45', 'dj'], ['NEON QUIZ LIVE', 'Fragen, Lacher, Preise', '#5ab8ff', 'talk']];
+function berlinNow() { const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(new Date(Date.now())); const g = t => +p.find(x => x.type === t).value; return { h: g('hour'), m: g('minute'), s: g('second'), day: `${g('year')}-${g('month')}-${g('day')}` }; }
+function stageShow() { const b = berlinNow(), mins = b.h * 60 + b.m + b.s / 60; for (const [h0, h1] of STAGE_SLOTS) if (mins >= h0 * 60 && mins < h1 * 60) { const k = Math.floor((mins - h0 * 60) / SHOW_MIN); const start = h0 * 60 + k * SHOW_MIN; const idx = (k + h0 + b.day.length) % SHOWS.length; return { id: `${b.day}-${start}`, show: SHOWS[idx], left: (start + SHOW_MIN - mins) * 60, t: (mins - start) * 60 }; } return null; }
+function nextShowTxt() { const b = berlinNow(), h = b.h + b.m / 60; for (const [h0] of STAGE_SLOTS) if (h < h0) return `heute um ${h0}:00 Uhr`; return 'morgen um 10:00 Uhr'; }
+const stage = { wallG: null, tex: null, beams: [], crowd: [], band: [], cur: null, att: null, lastWall: 0 };
+function buildStage() {
+  const g = new THREE.Group(); g.name = 'stage'; g.position.copy(STAGE); g.rotation.y = -Math.PI / 2; scene.add(g); // faces west, towards the city
+  const dark = mat('#14141a', { roughness: .6, metalness: .3 }), truss = mat('#9aa0a8', { metalness: .9, roughness: .3, emissive: '#3a3f48', emissiveIntensity: .6 });
+  box(26, 1.6, 12, dark, 0, .8, -2, g); box(26.4, .12, 12.4, mat('#2a2a33', { roughness: .3 }), 0, 1.62, -2, g); box(26, .3, .3, new THREE.MeshStandardMaterial({ color: '#ff3d8b', emissive: '#ff3d8b', emissiveIntensity: 2 }), 0, 1.5, 4.05, g);
+  for (const x of [-13, 13]) for (const z of [-8, 4]) { box(.5, 14, .5, truss, x, 7, z, g); } box(26.5, .6, .6, truss, 0, 14, 4, g); box(26.5, .6, .6, truss, 0, 14, -8, g); for (const x of [-13, 0, 13]) box(.6, .6, 12.5, truss, x, 14, -2, g);
+  { const wash = new THREE.Mesh(new THREE.PlaneGeometry(26, 12), new THREE.MeshBasicMaterial({ map: canvasTex(64, 64, (c, w, h) => { const gr = c.createRadialGradient(32, 40, 2, 32, 32, 40); gr.addColorStop(0, 'rgba(255,200,240,.55)'); gr.addColorStop(1, 'rgba(80,20,90,.15)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); }), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); wash.rotation.x = -Math.PI / 2; wash.position.set(0, 1.64, -2); g.add(wash); }
+  const roof = box(28, .3, 14, mat('#0d0d12', { roughness: .5 }), 0, 14.6, -2, g);
+  // LED wall
+  const cv = document.createElement('canvas'); cv.width = 640; cv.height = 300; stage.wallG = cv.getContext('2d'); stage.tex = new THREE.CanvasTexture(cv); stage.tex.colorSpace = THREE.SRGBColorSpace;
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(20, 9.4), new THREE.MeshBasicMaterial({ map: stage.tex, toneMapped: false })); wall.position.set(0, 7.2, -7.6); g.add(wall);
+  // speakers
+  for (const s of [-1, 1]) { for (let k = 0; k < 4; k++) { box(2.4, 1.6, 2, mat('#0b0b0d', { roughness: .8 }), s * 15.5, .8 + k * 1.65, 1, g); cyl(.5, .5, .1, mat('#333'), s * 15.5, .8 + k * 1.65, 2.02, g, 16).rotation.x = Math.PI / 2; } }
+  // moving spotlights (cones), dynamic
+  for (let k = 0; k < 6; k++) { const piv = new THREE.Group(); piv.position.set(-10 + k * 4, 13.6, 3.5); g.add(piv); const cone = new THREE.Mesh(new THREE.ConeGeometry(2.4, 14, 16, 1, true), new THREE.MeshBasicMaterial({ color: ['#ff3d8b', '#19e3ff', '#ffd23f'][k % 3], transparent: true, opacity: .09, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })); cone.position.y = -7; piv.add(cone); piv.userData.dyn = true; stage.beams.push({ piv, cone, ph: k }); }
+  // sign + info board
+  const sm = new THREE.MeshStandardMaterial({ map: signTex('NEON ARENA', 'Live täglich 10–16 & 20–23 Uhr', '#0b0b12', '#ff3d8b', true), emissive: '#fff', emissiveIntensity: .9 }); sm.emissiveMap = sm.map; const sg = new THREE.Mesh(new THREE.PlaneGeometry(14, 3.5), sm); sg.position.set(0, 16.8, 4.2); g.add(sg);
+  addBoxC('out', STAGE.x + 2, STAGE.z, 6.2, 13.2); for (const s of [-1, 1]) addBoxC('out', STAGE.x - 1, STAGE.z + s * 15.5, 1.3, 1.3);
+  // band on stage + crowd (only visible during a show)
+  for (let k = 0; k < 4; k++) { const n = makeCharacter(['#111', '#ff3d8b', '#19e3c6', '#ffd23f'][k]); n.root.position.set(STAGE.x + 1 - (k % 2) * 3, 1.62, STAGE.z - 6 + k * 4); n.root.rotation.y = -Math.PI / 2 + CHAR_ROT; n.play('dance', .9 + k * .1); roomNPCs.push(n); stage.band.push(n); }
+  const rng = hashRng('crowd'); for (let k = 0; k < (Q.ao ? 26 : Q.photo ? 18 : 10); k++) { const n = makeCharacter(pick(['#ff9ecb', '#9ee8ff', '#ffe08a', '#c3a6ff', '#a6ffcf', '#ffb38a'])); n.root.position.set(STAGE.x - 14 - rng() * 22, .02, STAGE.z - 12 + rng() * 24); n.root.rotation.y = -Math.PI / 2 + CHAR_ROT + (rng() - .5) * .6 + Math.PI; n.root.rotation.y = Math.PI / 2 + CHAR_ROT + (rng() - .5) * .5; n.play('dance', .8 + rng() * .5); roomNPCs.push(n); stage.crowd.push(n); }
+  interacts.push({ loc: 'out', pos: STAGE.clone().add(new V3(-14, 0, 0)), r: 5, label: '🎤 NEON ARENA: Programm & Belohnung', fn: () => { const s = stageShow(); toast(s ? `🎶 Jetzt live: ${s.show[0]} – ${s.show[1]} · noch ${Math.ceil(s.left / 60)} Min · bis zum Ende bleiben = ${SHOW_PAY} €` : `Gerade keine Show. Nächste Show ${nextShowTxt()}.`, '#ff3d8b'); } });
+}
+function drawStageWall(g, W, H, s, t) {
+  const col = s ? s.show[2] : '#334'; const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#05030a'); bg.addColorStop(1, s ? col + '55' : '#111'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  if (s) { for (let k = 0; k < 32; k++) { const v = (Math.sin(t * 4 + k * .7) * .5 + .5) * (Math.sin(t * 1.3 + k) * .3 + .7); g.fillStyle = col; g.globalAlpha = .65; g.fillRect(10 + k * 19.5, H - 30 - v * 150, 14, v * 150); } g.globalAlpha = 1;
+    g.fillStyle = '#fff'; g.font = 'bold 56px "Russo One", Impact'; g.textAlign = 'center'; g.fillText(s.show[0], W / 2, 80); g.font = '28px sans-serif'; g.fillStyle = col; g.fillText(s.show[1] + ' · LIVE', W / 2, 120); g.fillStyle = '#fff'; g.font = '22px sans-serif'; g.fillText(`noch ${Math.ceil(s.left / 60)} Min · Bleib bis zum Ende: ${SHOW_PAY} €`, W / 2, H - 8); }
+  else { g.fillStyle = '#ff3d8b'; g.font = 'bold 54px "Russo One", Impact'; g.textAlign = 'center'; g.fillText('NEON ARENA', W / 2, 120); g.fillStyle = '#fff'; g.font = '26px sans-serif'; g.fillText(`Nächste Show ${nextShowTxt()}`, W / 2, 170); g.fillText('Täglich 10–16 & 20–23 Uhr', W / 2, 210); }
+}
+function updateStage(dt) {
+  const s = stageShow(), t = performance.now() / 1000, me = player, p = me.mode === 'car' ? cars[playerCarIdx].pos : me.pos;
+  const near = me.loc === 'out' && camera.position.distanceToSquared(STAGE) < 260 * 260; const live = !!s;
+  for (const n of stage.crowd) n.root.visible = live && near; for (const n of stage.band) n.root.visible = live && near; for (const b of stage.beams) { b.piv.visible = live && near; if (b.piv.visible) { b.piv.rotation.z = Math.sin(t * .9 + b.ph) * .6; b.piv.rotation.x = Math.cos(t * .7 + b.ph * 1.3) * .4; } }
+  if (near && performance.now() - stage.lastWall > 120) { stage.lastWall = performance.now(); drawStageWall(stage.wallG, 640, 300, s, t); stage.tex.needsUpdate = true; }
+  const nowMs = performance.now(), rdt = Math.min(1, (nowMs - (stage.lastT || nowMs)) / 1000); stage.lastT = nowMs; dt = rdt; // real seconds, also on slow devices
+  const d = Math.hypot(p.x - STAGE.x, p.z - STAGE.z), inArea = me.loc === 'out' && d < 45;
+  if (live && inArea && near) music.outside = true;
+  // attendance + reward
+  const a = stage.att;
+  if (a && (!s || s.id !== a.id)) { const ratio = Math.min(1, a.sec / Math.max(60, a.need)); const pay = Math.max(10, Math.round(SHOW_PAY * ratio)); stats.cash += pay; ding(); toast(`🎉 Show „${a.name}“ vorbei – danke fürs Dabeisein! +${fmt(pay)}`, '#7dffb0'); stage.att = null; updateHUD(); }
+  else if (a) { if (inArea) { a.sec += dt; a.away = 0; } else { a.away += dt; if (a.away > 30) { const ratio = Math.min(1, a.sec / Math.max(60, a.need)); const pay = Math.max(5, Math.round(SHOW_PAY * ratio * .5)); stats.cash += pay; toast(`🚶 Früh gegangen: kleine Belohnung +${fmt(pay)} (bis zum Ende bleiben = ${SHOW_PAY} €)`, '#ffb347'); stage.att = null; updateHUD(); } } }
+  else if (s && inArea && !stage.paid?.has(s.id)) { stage.att = { id: s.id, name: s.show[0], sec: 0, away: 0, need: s.left }; (stage.paid ||= new Set()).add(s.id); toast(`🎶 Du bist bei „${s.show[0]}“ live dabei! Bleib bis zum Ende für ${SHOW_PAY} €.`, '#ff3d8b'); }
+}
+
 // ---------------------------------------------------------------- pedestrians
 const peds = [];
 const RING = S - 18;
@@ -3715,7 +3765,7 @@ function updateAutoEvents(dt) {
 // money slider: exponential, so a short drag goes from 10 € to a billion
 function slideMoney(t) { if (t <= 0) return 0; const v = Math.pow(10, t / 1000 * 9); const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 1)); return Math.round(v / p) * p; }
 function moneyToSlide(v) { return v <= 1 ? 0 : clamp(Math.log10(v) / 9 * 1000, 0, 1000); }
-const TP_SPOTS = { city: () => ['out', shopDoors.bank.pos.clone().add(new V3(4, 0, -3))], beach: () => ['out', new V3(SHORE - 8, 0, 30)], island: () => ['out', new V3(VILLA.x - 26, 0, 6)], park: () => ['out', new V3(780, 0, 0)], villa: () => ['villa', rooms.villa.spawn.clone()], spa: () => ['out', new V3(1085, 0, 390)], wald: () => ['out', new V3(804, 0, -250)], own: () => ownAccess() ? ['out', new V3(OWN.x0 + 10, 0, OWNC.z + 2)] : (toast('🔒 Die Privatinsel ist nur für den Owner.', '#ffb347'), null), vip: () => rooms.vip ? ['vip', rooms.vip.spawn.clone()] : null };
+const TP_SPOTS = { city: () => ['out', shopDoors.bank.pos.clone().add(new V3(4, 0, -3))], beach: () => ['out', new V3(SHORE - 8, 0, 30)], island: () => ['out', new V3(VILLA.x - 26, 0, 6)], park: () => ['out', new V3(780, 0, 0)], villa: () => ['villa', rooms.villa.spawn.clone()], spa: () => ['out', new V3(1085, 0, 390)], wald: () => ['out', new V3(804, 0, -250)], stage: () => ['out', new V3(STAGE.x - 20, 0, STAGE.z)], own: () => ownAccess() ? ['out', new V3(OWN.x0 + 10, 0, OWNC.z + 2)] : (toast('🔒 Die Privatinsel ist nur für den Owner.', '#ffb347'), null), vip: () => rooms.vip ? ['vip', rooms.vip.spawn.clone()] : null };
 function teleportSpot(k) {
   const t = TP_SPOTS[k]?.(); if (!t || net.jailed) return; const [loc, pos] = t; if (ride || mini) return toast('Erst die Fahrt oder das Spiel beenden.');
   leaveCar(); player.fly = false; action = null; closeMenu();
@@ -4566,7 +4616,7 @@ function optimizeScene() { // tiny props don't need to cast shadows: fewer draw 
       fp.updateMatrixWorld(true); for (const [o, mw] of snap) if (!o.matrixWorld.equals(mw)) o.userData.dyn = true; player.loc = savedLoc;
     }
   }
-  for (const r of scene.children) if (['world', 'sea', 'funpark', 'statue', 'ownisl', 'spaisl', 'waldisl'].includes(r.name)) { const [x, y] = mergeStatic(r); console.info(`merge ${r.name}: ${x} -> ${y}`); }
+  for (const r of scene.children) if (['world', 'sea', 'funpark', 'statue', 'ownisl', 'spaisl', 'waldisl', 'stage'].includes(r.name)) { const [x, y] = mergeStatic(r); console.info(`merge ${r.name}: ${x} -> ${y}`); }
   scene.traverse(o => { if (o.isMesh && !o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); });
 }
 const perf = { acc: 0, n: 0, fps: 60, low: 0, high: 0, level: 0, show: (() => { try { return localStorage.getItem('inc-fps') !== '0'; } catch (e) { return true; } })() };
@@ -4625,7 +4675,7 @@ function step(dt) {
   updateConsume(dt); updateOwner(dt); updateSpa(dt); updateFood(dt); updateDealer(dt); updateSites(dt); updatePuffs(dt); puffCheck(me.ch);
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
   if (!net.state.frozen) { updatePeds(dt); for (const n of roomNPCs) n.mixer.update(dt); }
-  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateWald(dt); updateTVStation(dt); updateTalk(dt); updateRp(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
+  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateWald(dt); updateTVStation(dt); updateTalk(dt); updateRp(dt); updateStage(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
   if (!!SKINS[mySkin()]?.suit !== !!me.ch.suit && (REAL.m.length + REAL.f.length)) rebuildPlayer();
   player.ch.setLook(mySkin(), frozenMe()); player.ch.setScarf(myScarf && hasScarf()); setAccOn(player.ch, accStr());
   if (coins.length) { const p = me.mode === 'car' ? pc.pos : me.pos; const t2 = performance.now() / 1000;
@@ -4694,6 +4744,7 @@ async function boot() {
   buildOwnerIsland();
   buildSpaIsland();
   buildWald();
+  buildStage();
   buildParkour();
   // the player's car and a few parked cars
   makeCar('sports', '#b3121b', -30, 3.5, Math.PI / 2);
@@ -4712,7 +4763,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { talkTo, nearestPed, rpStart, rpStop, get rp() { return rp; }, jobMenu, findInteract, peds, watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { stage, stageShow, berlinNow, STAGE, talkTo, nearestPed, rpStart, rpStop, get rp() { return rp; }, jobMenu, findInteract, peds, watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
