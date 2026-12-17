@@ -27,7 +27,7 @@ const S = 64, N = 3, RW = 7, SW = 4, CELL = 14, EXT = N * S;
 const CAR_ROT = 0, CHAR_ROT = 0, BLD_ROT = 0;
 
 // graphics quality: low (fast), mid, ultra. Chosen on the start screen or with the ⚙ button.
-const QUAL = { low: { name: 'Niedrig', pr: 1, sh: 0, post: false, ao: false, photo: false, rain: 1200, pl: 0, peds: 16, traffic: 6, cull: 55 }, mid: { name: 'Mittel', pr: 1.25, sh: 2048, post: true, ao: false, photo: true, rain: 4000, pl: 2, peds: 24, traffic: 9, cull: 75 }, ultra: { name: 'Ultra', pr: 2, sh: 4096, post: true, ao: true, photo: true, rain: 9000, pl: 4, peds: 32, traffic: 10, cull: 110 } };
+const QUAL = { low: { name: 'Niedrig', pr: 1, sh: 0, post: false, ao: false, photo: false, rain: 1200, pl: 0, peds: 16, traffic: 6, cull: 55 }, mid: { name: 'Mittel', pr: 1.25, sh: 2048, post: true, ao: false, photo: true, rain: 4000, pl: 2, peds: 24, traffic: 9, cull: 75 }, ultra: { name: 'Ultra', pr: 1.5, sh: 2048, post: true, ao: true, photo: true, rain: 9000, pl: 4, peds: 32, traffic: 10, cull: 110 } };
 const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && innerWidth < 1100);
 let qName = IS_MOBILE ? 'low' : 'mid'; try { qName = localStorage.getItem('inc-quality') || qName; } catch (e) { } if (!QUAL[qName]) qName = 'mid';
 // ?bench (or ?bench=low|mid|ultra) runs a fixed 30 s camera route and prints a one-line performance summary
@@ -86,9 +86,10 @@ sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
 const SUN_OFF = SUN_DIR.clone().multiplyScalar(180);
 // interior lights (re-used, so shaders never recompile)
-const iLights = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffffff, 0, 40, 1.4); l.visible = false; scene.add(l); return l; });
+const iLights = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffffff, 0, 40, 1.4); scene.add(l); return l; });
 const outLights = [], statueLights = [];
-function lightsFor(inside) { iLights.forEach(l => l.visible = inside); outLights.forEach(l => l.visible = !inside && Q.pl > 0); if (inside) statueLights.forEach(l => l.visible = false); }
+// lights are never switched on/off by visibility (that changes the light count and recompiles every shader = the freeze when entering a shop); unused ones get intensity 0
+function lightsFor(inside) { iLights.forEach(l => { if (!inside) l.intensity = 0; }); outLights.forEach(l => { if (inside) l.intensity = 0; }); if (inside) statueLights.forEach(l => l.intensity = 0); }
 
 // ---------------------------------------------------------------- textures & materials
 function canvasTex(w, h, draw, rep) {
@@ -261,6 +262,17 @@ function boxUV(w, h, d, colW, floorH) { // uv in "texture tiles" so windows keep
   return geo;
 }
 const matCache = {};
+// materials: clearcoat / sheen / iridescence / transmission cost extra shader work, and transmission even renders the scene a second time.
+// physMat() makes a MeshStandardMaterial that looks close: glass = transparent + stronger reflections, clearcoat = a bit smoother.
+// Car paint keeps the real clearcoat (few materials, very visible).
+const PHYS_ONLY = ['clearcoat', 'clearcoatRoughness', 'clearcoatMap', 'clearcoatNormalMap', 'clearcoatNormalScale', 'clearcoatRoughnessMap', 'sheen', 'sheenColor', 'sheenRoughness', 'sheenColorMap', 'sheenRoughnessMap', 'iridescence', 'iridescenceIOR', 'iridescenceThicknessRange', 'iridescenceMap', 'iridescenceThicknessMap', 'transmission', 'transmissionMap', 'thickness', 'thicknessMap', 'attenuationColor', 'attenuationDistance', 'ior', 'reflectivity', 'specularIntensity', 'specularColor', 'specularIntensityMap', 'specularColorMap', 'dispersion', 'anisotropy', 'anisotropyRotation', 'anisotropyMap'];
+function physMat(o = {}) {
+  const tr = o.transmission || 0, cc = o.clearcoat || 0, s = {}; for (const k in o) if (!PHYS_ONLY.includes(k)) s[k] = o[k];
+  if (tr > 0) { s.transparent = true; s.opacity = Math.min(s.opacity ?? 1, Math.max(.18, 1 - tr * .7)); s.depthWrite = false; s.envMapIntensity = (s.envMapIntensity ?? 1) * 1.6; }
+  if (cc > 0) { s.roughness = Math.max(.03, (s.roughness ?? 1) * (1 - cc * .45)); s.envMapIntensity = (s.envMapIntensity ?? 1) * (1 + cc * .35); }
+  if (o.iridescence) s.envMapIntensity = (s.envMapIntensity ?? 1) * 1.3;
+  return new THREE.MeshStandardMaterial(s);
+}
 const mat = (color, o = {}) => { const k = color + JSON.stringify(o); return matCache[k] || (matCache[k] = new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...o })); };
 const box = (w, h, d, m, x = 0, y = 0, z = 0, parent) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = b.receiveShadow = true; if (parent) parent.add(b); return b; };
 const cyl = (r1, r2, h, m, x = 0, y = 0, z = 0, parent, seg = 16) => { const b = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, seg), m); b.position.set(x, y, z); b.castShadow = b.receiveShadow = true; if (parent) parent.add(b); return b; };
@@ -303,7 +315,7 @@ async function loadModels() {
 function makeSedan(color) {
   const g = new THREE.Group();
   const paint = new THREE.MeshPhysicalMaterial({ color, metalness: .55, roughness: .32, clearcoat: 1, clearcoatRoughness: .06 }); paint.userData.paint = true;
-  const glass = new THREE.MeshPhysicalMaterial({ color: '#0e161d', metalness: .3, roughness: .04, clearcoat: 1 }); glass.userData.glass = true;
+  const glass = physMat({ color: '#0e161d', metalness: .3, roughness: .04, clearcoat: 1 }); glass.userData.glass = true;
   const dark = mat('#141414', { roughness: .7 });
   const ext = (shape, depth, m, bevel = .06) => { const geo = new THREE.ExtrudeGeometry(shape, { depth: depth - 2 * bevel, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 10 }); geo.translate(0, 0, -(depth - 2 * bevel) / 2); geo.rotateY(-Math.PI / 2); const me = new THREE.Mesh(geo, m); me.castShadow = me.receiveShadow = true; g.add(me); return me; };
   const b = new THREE.Shape(); b.moveTo(-2.2, .36); b.lineTo(-2.25, .74); b.quadraticCurveTo(-2.22, .96, -1.95, .98); b.lineTo(-1.15, 1.0); b.lineTo(1.12, .98); b.quadraticCurveTo(1.9, .93, 2.2, .78); b.quadraticCurveTo(2.32, .6, 2.24, .38); b.lineTo(1.82, .33);
@@ -349,9 +361,9 @@ function makeSports(color) {
   ao.rotation.x = -Math.PI / 2; ao.position.y = .02; ao.renderOrder = 2; g.add(ao);
   g.userData.sports = true; return g;
 }
-const SPORT_GLASS = new THREE.MeshPhysicalMaterial({ color: '#0a0e12', metalness: .2, roughness: .02, clearcoat: 1, transparent: true, opacity: .82 });
+const SPORT_GLASS = physMat({ color: '#0a0e12', metalness: .2, roughness: .02, clearcoat: 1, transparent: true, opacity: .82 });
 const SPORT_CHROME = new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: 1, roughness: .08 });
-const SPORT_TAIL = new THREE.MeshPhysicalMaterial({ color: '#7a0000', emissive: '#ff1a1a', emissiveIntensity: .6, roughness: .1, transparent: true, opacity: .9 });
+const SPORT_TAIL = physMat({ color: '#7a0000', emissive: '#ff1a1a', emissiveIntensity: .6, roughness: .1, transparent: true, opacity: .9 });
 function getModel(key, fb) { return M[key] ? SkeletonUtils.clone(M[key].scene) : fb(); }
 
 // ---------------------------------------------------------------- collision
@@ -665,7 +677,7 @@ function buildPalms() {
 const rooms = {};
 function room(id, idx, W, D, H, floorMat, wallMat, lights, noExit) {
   const base = new V3(2000 + idx * 120, 0, 2000);
-  const g = new THREE.Group(); g.position.copy(base); scene.add(g);
+  const g = new THREE.Group(); g.position.copy(base); g.userData.area = idx; scene.add(g);
   const fl = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat); fl.rotation.x = -Math.PI / 2; g.add(fl);
   const walls = new THREE.Mesh(new THREE.BoxGeometry(W, H + .1, D), wallMat); walls.position.y = H / 2 - .05; g.add(walls); // bottom face sits below the floor: no z-fighting
   const door = new THREE.Mesh(new THREE.PlaneGeometry(3, 3.6), mat('#9fd8ff', { emissive: '#bfe8ff', emissiveIntensity: .6 })); door.position.set(0, 1.8, D / 2 - .05); door.rotation.y = Math.PI; g.add(door);
@@ -939,7 +951,7 @@ function buildSea() {
   // the sea: deep blue, glossy, reflecting the sky, two scrolling wave layers
   waterN = normalTex(256, [[1, 2, 1.2, 0], [3, -1, .8, 1], [-2, 3, .6, 2], [5, 4, .35, .5], [-6, 2, .3, 3], [9, -7, .18, 1.2]]);
   waterN.repeat.set(90, 160);
-  const wm = new THREE.MeshPhysicalMaterial({ color: '#0a4560', roughness: .07, metalness: 0, normalMap: waterN, normalScale: new THREE.Vector2(.55, .55), clearcoat: .55, clearcoatRoughness: .12, envMapIntensity: .85, transparent: true, opacity: .95 });
+  const wm = physMat({ color: '#0a4560', roughness: .07, metalness: 0, normalMap: waterN, normalScale: new THREE.Vector2(.55, .55), clearcoat: .55, clearcoatRoughness: .12, envMapIntensity: .85, transparent: true, opacity: .95 });
   const wseg = Q.ao ? [450, 720] : Q.photo ? [300, 480] : [1, 1];
   water = new THREE.Mesh(new THREE.PlaneGeometry(1500, 2400, wseg[0], wseg[1]), wm); water.rotation.x = -Math.PI / 2; water.position.set(SHORE + 750, WATER_Y, 0); water.receiveShadow = true; water.userData.dyn = true; water.frustumCulled = false; sea.add(water);
   seaShader(wm, Q.photo ? 1 : 0); buildFloatingTrash(sea);
@@ -978,7 +990,7 @@ function buildSea() {
   for (let z = ISL.z0 + 20; z < ISL.z1 - 10; z += 24) if (Math.abs(z) > 14) for (const x of [ISL.x0 + 6, ISL.x1 - 6]) { const p = makePalm(7 + rnd() * 3); p.position.set(x, 0, z); sea.add(p); addBoxC('out', x, z, .4, .4); }
   // villa: white modern house, glass front, gold sign
   const vg = new THREE.Group(); vg.position.copy(VILLA); sea.add(vg);
-  const white = mat('#f4f1ea', { roughness: .6 }), glass = new THREE.MeshPhysicalMaterial({ color: '#9fc7d8', roughness: .05, metalness: .1, transparent: true, opacity: .55, envMapIntensity: 1.5 });
+  const white = mat('#f4f1ea', { roughness: .6 }), glass = physMat({ color: '#9fc7d8', roughness: .05, metalness: .1, transparent: true, opacity: .55, envMapIntensity: 1.5 });
   box(28, 6, 22, white, 0, 3, 0, vg); box(20, 5, 16, white, 3, 8.5, 0, vg); box(30, .5, 24, mat('#2c2c2c'), 0, 6.1, 0, vg); box(22, .5, 18, mat('#2c2c2c'), 3, 11.2, 0, vg);
   box(.2, 4.6, 16, glass, -14.05, 2.6, 0, vg); box(.2, 3.8, 12, glass, -7.05, 8.4, 0, vg);
   box(.3, 4, 4, mat('#1a1a1a', { metalness: .5 }), -14.1, 2, 0, vg);
@@ -986,13 +998,13 @@ function buildSea() {
   const sg = new THREE.Mesh(new THREE.PlaneGeometry(10, 2.5), new THREE.MeshStandardMaterial({ map: signTex('CHEF VILLA', 'Nur Chef & Admins', '#14110a', '#f1c84b', true), emissive: '#ffffff', emissiveIntensity: .35 }));
   sg.material.emissiveMap = sg.material.map; sg.position.set(-14.4, 5, 0); sg.rotation.y = -Math.PI / 2; vg.add(sg);
   for (const s of [-1, 1]) { cyl(.5, .5, 5.5, gold, -16, 2.75, s * 4, vg); }
-  const pool = new THREE.Mesh(new THREE.PlaneGeometry(10, 18), new THREE.MeshPhysicalMaterial({ color: '#2bb6d6', roughness: .05, normalMap: waterN, normalScale: new THREE.Vector2(.3, .3), clearcoat: 1, emissive: '#0a4a5a', emissiveIntensity: .4 }));
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(10, 18), physMat({ color: '#2bb6d6', roughness: .05, normalMap: waterN, normalScale: new THREE.Vector2(.3, .3), clearcoat: 1, emissive: '#0a4a5a', emissiveIntensity: .4 }));
   pool.rotation.x = -Math.PI / 2; pool.position.set(VILLA.x + 22, .03, 0); sea.add(pool); box(11, .3, 19, white, VILLA.x + 22, -.1, 0, sea);
   addBoxC('out', VILLA.x, 0, 14, 11);
   const door = new V3(VILLA.x - 16.6, 0, 0); shopDoors.villa = { pos: door, n: new V3(-1, 0, 0) };
   interacts.push({ loc: 'out', door: true, dr: 2.2, dir: new V3(1, 0, 0), pos: door, r: 3, label: 'Chefvilla betreten (nur Chef & Admins)', fn: () => net.admin ? enterShop('villa') : toast('Die Chefvilla ist nur für den Chef und Admins.', '#ffb347') });
   // villa interior
-  const r = room('villa', 6, 24, 18, 5.5, new THREE.MeshPhysicalMaterial({ color: '#f2efe9', roughness: .15, clearcoat: .6 }), new THREE.MeshStandardMaterial({ color: '#ede6da', side: THREE.BackSide, roughness: .7 }), [[0, 5, 0, '#fff1d6', 60], [-7, 4.5, -4, '#ffd28a', 25], [7, 4.5, -4, '#ffd28a', 25]]);
+  const r = room('villa', 6, 24, 18, 5.5, physMat({ color: '#f2efe9', roughness: .15, clearcoat: .6 }), new THREE.MeshStandardMaterial({ color: '#ede6da', side: THREE.BackSide, roughness: .7 }), [[0, 5, 0, '#fff1d6', 60], [-7, 4.5, -4, '#ffd28a', 25], [7, 4.5, -4, '#ffd28a', 25]]);
   rb(r, 6, .9, 2.4, mat('#1d1d1f', { roughness: .5 }), -6, .45, -5); rb(r, 2.4, .9, 2.4, mat('#1d1d1f', { roughness: .5 }), -9.6, .45, -2.8);
   box(7.3, 3.7, .15, mat('#050505', { roughness: .3 }), -6, 2.4, -8.9, r.g);
   { const c = document.createElement('canvas'); c.width = 640; c.height = 320; const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
@@ -1028,10 +1040,10 @@ function updateSea(dt) {
 // ---------------------------------------------------------------- KAIJU REX: original giant monster-lizard statue in the villa front yard
 function buildStatue() {
   const S0 = new V3(VILLA.x - 36, 0, -17), g = new THREE.Group(); g.name = 'statue'; g.position.copy(S0); g.rotation.y = -Math.PI * .4; scene.add(g);
-  const bronze = new THREE.MeshPhysicalMaterial({ color: '#4a6b58', metalness: .75, roughness: .42, clearcoat: .4, clearcoatRoughness: .5 });
-  const belly = new THREE.MeshPhysicalMaterial({ color: '#8a7a4a', metalness: .85, roughness: .35 });
-  const gold = mat('#e0b23c', { metalness: 1, roughness: .22 }), marble = new THREE.MeshPhysicalMaterial({ color: '#efece6', roughness: .25, clearcoat: .5 });
-  const crystal = new THREE.MeshPhysicalMaterial({ color: '#7af0ff', emissive: '#19e3ff', emissiveIntensity: 1.6, roughness: .1, metalness: 0, transmission: .3 });
+  const bronze = physMat({ color: '#4a6b58', metalness: .75, roughness: .42, clearcoat: .4, clearcoatRoughness: .5 });
+  const belly = physMat({ color: '#8a7a4a', metalness: .85, roughness: .35 });
+  const gold = mat('#e0b23c', { metalness: 1, roughness: .22 }), marble = physMat({ color: '#efece6', roughness: .25, clearcoat: .5 });
+  const crystal = physMat({ color: '#7af0ff', emissive: '#19e3ff', emissiveIntensity: 1.6, roughness: .1, metalness: 0, transmission: .3 });
   const eyeM = new THREE.MeshStandardMaterial({ color: '#ff6a00', emissive: '#ff4a00', emissiveIntensity: 3 });
   const cap = (r, l, m, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sz = 1) => { const o = new THREE.Mesh(new THREE.CapsuleGeometry(r, l, 8, 16), m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.scale.set(sx, 1, sz); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
   const cone = (r, h, m, x, y, z, rx = 0, ry = 0, rz = 0, seg = 8) => { const o = new THREE.Mesh(new THREE.ConeGeometry(r, h, seg), m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; g.add(o); return o; };
@@ -1229,7 +1241,7 @@ function cabinet(r, a, x, z, yaw) {
 }
 function sofa(r, x, z, len, yaw, col) {
   const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = yaw; r.g.add(g);
-  const vel = new THREE.MeshPhysicalMaterial({ color: col, roughness: .9, sheen: 1, sheenColor: new THREE.Color('#ffffff'), sheenRoughness: .5 }), gold = mat('#d4a94a', { metalness: 1, roughness: .3 });
+  const vel = physMat({ color: col, roughness: .9, sheen: 1, sheenColor: new THREE.Color('#ffffff'), sheenRoughness: .5 }), gold = mat('#d4a94a', { metalness: 1, roughness: .3 });
   box(len, .45, 1.1, vel, 0, .42, 0, g); box(len, .8, .3, vel, 0, .95, -.42, g); for (const sx of [-1, 1]) box(.28, .7, 1.1, vel, sx * (len / 2 + .14), .55, 0, g);
   box(len + .6, .1, 1.15, gold, 0, .15, 0, g); for (let k = 0; k < Math.round(len / 1.1); k++) box(len / Math.round(len / 1.1) - .08, .14, .9, vel, -len / 2 + (k + .5) * len / Math.round(len / 1.1), .71, .06, g);
   const wp = at(r, x, z), c = Math.abs(Math.cos(yaw)) > .5; addBoxC('vip', wp.x, wp.z, c ? len / 2 + .3 : .6, c ? .6 : len / 2 + .3);
@@ -1247,7 +1259,7 @@ function skylineTex() {
 }
 function buildVipLounge() {
   const W = 32, D = 26, H = 6.5;
-  const floor = new THREE.MeshPhysicalMaterial({ color: '#2c2433', roughness: .3, metalness: .1, clearcoat: 1, clearcoatRoughness: .15 });
+  const floor = physMat({ color: '#2c2433', roughness: .3, metalness: .1, clearcoat: 1, clearcoatRoughness: .15 });
   const r = room('vip', 8, W, D, H, floor, new THREE.MeshStandardMaterial({ color: '#221a30', side: THREE.BackSide, roughness: .8 }), [[0, 5.8, -2, '#ffd9a0', 170], [-10, 5.5, 4, '#c98bff', 120], [9, 5.5, -5, '#7af0e0', 110]], true);
   const gold = mat('#d4a94a', { metalness: 1, roughness: .28 }), neon = c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 2.4 });
   // panorama window with the night skyline
@@ -1269,14 +1281,14 @@ function buildVipLounge() {
   const rug = new THREE.Mesh(new THREE.CircleGeometry(4.6, 48), mat('#3a1550', { roughness: 1 })); rug.rotation.x = -Math.PI / 2; rug.position.set(-10, .012, 3.5); r.g.add(rug);
   const ring = new THREE.Mesh(new THREE.RingGeometry(4.5, 4.62, 64), neon('#ffd23f')); ring.rotation.x = -Math.PI / 2; ring.position.set(-10, .015, 3.5); r.g.add(ring);
   sofa(r, -10, -.2, 4.4, 0, '#5b1f86'); sofa(r, -14.6, 3.6, 3.3, Math.PI / 2, '#5b1f86'); sofa(r, -6.4, 4.6, 1.2, -Math.PI / 2, '#8a2a5c'); sofa(r, -10, 7.4, 1.2, Math.PI, '#8a2a5c');
-  const tbl = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, .08, 40), new THREE.MeshPhysicalMaterial({ color: '#111', roughness: .05, metalness: .2, clearcoat: 1 })); tbl.position.set(-10, .5, 3.6); r.g.add(tbl); cyl(.25, .4, .46, gold, -10, .23, 3.6, r.g);
+  const tbl = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, .08, 40), physMat({ color: '#111', roughness: .05, metalness: .2, clearcoat: 1 })); tbl.position.set(-10, .5, 3.6); r.g.add(tbl); cyl(.25, .4, .46, gold, -10, .23, 3.6, r.g);
   { const wp = at(r, -10, 3.6); addBoxC('vip', wp.x, wp.z, 1.1, 1.1); }
-  for (const [bx, bc] of [[-10.4, '#19e3c6'], [-9.6, '#ff3d8b']]) cyl(.08, .06, .28, new THREE.MeshPhysicalMaterial({ color: bc, transmission: .6, roughness: .1, emissive: bc, emissiveIntensity: .5 }), bx, .68, 3.5, r.g, 12);
+  for (const [bx, bc] of [[-10.4, '#19e3c6'], [-9.6, '#ff3d8b']]) cyl(.08, .06, .28, physMat({ color: bc, transmission: .6, roughness: .1, emissive: bc, emissiveIntensity: .5 }), bx, .68, 3.5, r.g, 12);
   for (const [px, pz] of [[-15, -2.2], [-15, 9.5]]) { cyl(.45, .35, .9, gold, px, .45, pz, r.g); const pl = new THREE.Mesh(new THREE.IcosahedronGeometry(.9, 1), mat('#1f6b3a', { roughness: .9, flatShading: true })); pl.position.set(px, 1.5, pz); pl.scale.y = 1.4; r.g.add(pl); }
   // bar on the right
   rb(r, 1.2, 1.15, 10, mat('#0d0b14', { roughness: .3, metalness: .4 }), 13, .58, 4); box(1.4, .08, 10.2, gold, 13, 1.18, 4, r.g); box(.05, .05, 10, neon('#19e3c6'), 12.38, .3, 4, r.g);
   rb(r, .5, 3.2, 11, mat('#120f1a'), W / 2 - .3, 1.6, 4, false);
-  for (let k = 0; k < 14; k++) cyl(.07, .07, .42, new THREE.MeshPhysicalMaterial({ color: pick(['#ffd23f', '#19e3c6', '#ff3d8b', '#7dffb0', '#b66bff']), transmission: .5, roughness: .1, emissive: pick(['#ffd23f', '#19e3c6', '#ff3d8b']), emissiveIntensity: .6 }), W / 2 - .45, 2.1 + (k % 2) * .7, -.4 + (k >> 1) * 1.2, r.g, 10);
+  for (let k = 0; k < 14; k++) cyl(.07, .07, .42, physMat({ color: pick(['#ffd23f', '#19e3c6', '#ff3d8b', '#7dffb0', '#b66bff']), transmission: .5, roughness: .1, emissive: pick(['#ffd23f', '#19e3c6', '#ff3d8b']), emissiveIntensity: .6 }), W / 2 - .45, 2.1 + (k % 2) * .7, -.4 + (k >> 1) * 1.2, r.g, 10);
   for (let k = 0; k < 4; k++) { const z = .5 + k * 2.2; cyl(.04, .04, .9, gold, 11.6, .45, z, r.g, 8); cyl(.3, .3, .1, mat('#5b1f86'), 11.6, .95, z, r.g, 18); }
   npcAt(r, 14.2, 4, -Math.PI / 2, 'idle', '#111');
   interacts.push({ loc: 'vip', pos: at(r, 11, 4), r: 2.6, label: 'VIP-Bar', fn: () => drinkMenu('VIP-Bar', 'Für VIPs alles aufs Haus.', ['champ', 'sekt', 'mojito', 'sunrise', 'whisky', 'mocktail', 'smoothie', 'espresso'], true, foodMenuItems(['snack'], true)) });
@@ -1300,8 +1312,8 @@ function buildVipLounge() {
     for (const sx of [-1, 1]) { box(4.6, .16, .2, wood, 0, 1.08, sx * 1.2, g); box(.2, .16, 2.6, wood, sx * 2.2, 1.08, 0, g); }
     for (const sx of [-1.9, 1.9]) for (const sz of [-.9, .9]) box(.3, .75, .3, wood, sx, .38, sz, g);
     const cols = ['#ffd23f', '#1d4ed8', '#dc2626', '#7c3aed', '#f97316', '#16a34a', '#111']; let k = 0;
-    for (let row = 0; row < 4; row++) for (let i = 0; i <= row; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(.055, 14, 10), new THREE.MeshPhysicalMaterial({ color: cols[k++ % 7], roughness: .1, clearcoat: 1 })); b.position.set(.9 + row * .1, 1.075, -row * .058 + i * .116); g.add(b); }
-    const cue = new THREE.Mesh(new THREE.SphereGeometry(.055, 14, 10), new THREE.MeshPhysicalMaterial({ color: '#f5f2ea', roughness: .1, clearcoat: 1 })); cue.position.set(-1, 1.075, 0); g.add(cue);
+    for (let row = 0; row < 4; row++) for (let i = 0; i <= row; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(.055, 14, 10), physMat({ color: cols[k++ % 7], roughness: .1, clearcoat: 1 })); b.position.set(.9 + row * .1, 1.075, -row * .058 + i * .116); g.add(b); }
+    const cue = new THREE.Mesh(new THREE.SphereGeometry(.055, 14, 10), physMat({ color: '#f5f2ea', roughness: .1, clearcoat: 1 })); cue.position.set(-1, 1.075, 0); g.add(cue);
     const stick = cyl(.012, .022, 1.5, mat('#c9a26a'), -1.85, 1.15, .1, g, 8); stick.rotation.z = Math.PI / 2 - .08;
     const lamp = box(3, .12, .6, mat('#0f3d2a', { emissive: '#ffe9b8', emissiveIntensity: .4 }), 0, 3.4, 0, g); cyl(.01, .01, 3, mat('#222'), 0, 4.95, 0, g, 4);
     const wp = at(r, 4, -1.5); addBoxC('vip', wp.x, wp.z, 2.4, 1.4);
@@ -1426,7 +1438,7 @@ function buildOwnerIsland() {
   const white = Q.photo ? new THREE.MeshStandardMaterial({ map: (() => { const t = photoTex('white_plaster_02', 'diff').clone(); t.repeat.set(6, 2); t.needsUpdate = true; return t; })(), color: '#ffffff', roughness: .85 }) : mat('#f4f1ea', { roughness: .7 });
   const woodM = new THREE.MeshStandardMaterial({ map: woodTex('#7a5232', [6, 2]), roughness: .6 });
   const dark = mat('#1d1f22', { roughness: .4, metalness: .6 });
-  const glassM = new THREE.MeshPhysicalMaterial({ color: '#7fa7bd', roughness: .04, metalness: .2, envMapIntensity: 1.8, clearcoat: 1, transparent: true, opacity: .82 });
+  const glassM = physMat({ color: '#7fa7bd', roughness: .04, metalness: .2, envMapIntensity: 1.8, clearcoat: 1, transparent: true, opacity: .82 });
   const warm = new THREE.MeshStandardMaterial({ color: '#ffd9a0', emissive: '#ffcf8a', emissiveIntensity: 1.6 });
   // ground floor: 40 x 28, height 6
   box(40, .6, 28, dark, 0, .3, 0, V); // plinth
@@ -1434,7 +1446,7 @@ function buildOwnerIsland() {
   // west front (entrance): glass with mullions, wood door frame
   box(.3, 5, 11, glassM, -19.9, 3.1, -8.5, V); box(.3, 5, 11, glassM, -19.9, 3.1, 8.5, V);
   for (const z of [-14, -9, -3, 3, 9, 14]) box(.35, 5.6, .25, dark, -19.95, 3.4, z, V);
-  box(.6, 5.6, 6, woodM, -20, 3.4, 0, V); box(.4, 3.6, 2.6, new THREE.MeshPhysicalMaterial({ color: '#2a2016', roughness: .3, metalness: .3, clearcoat: .8 }), -20.25, 2.4, 0, V);
+  box(.6, 5.6, 6, woodM, -20, 3.4, 0, V); box(.4, 3.6, 2.6, physMat({ color: '#2a2016', roughness: .3, metalness: .3, clearcoat: .8 }), -20.25, 2.4, 0, V);
   box(.1, 1.6, .08, mat('#d4a94a', { metalness: 1, roughness: .25 }), -20.5, 2.3, .9, V);
   // south side: full glass, view to the pool
   box(38, 5, .3, glassM, 0, 3.1, 14.05, V); for (let x = -19; x <= 19; x += 4.75) box(.25, 5.6, .35, dark, x, 3.4, 14.1, V);
@@ -1461,7 +1473,7 @@ function buildOwnerIsland() {
   // ---- infinity pool + deck south of the villa
   const deckM = new THREE.MeshStandardMaterial({ map: woodTex('#9a7148', [10, 4]), roughness: .7 });
   const deck = new THREE.Mesh(new THREE.PlaneGeometry(56, 26), deckM); deck.rotation.x = -Math.PI / 2; deck.position.set(cx, .03, cz + 28); deck.receiveShadow = true; g.add(deck);
-  const poolW = new THREE.MeshPhysicalMaterial({ color: '#25b8d9', roughness: .03, normalMap: waterN, normalScale: new THREE.Vector2(.35, .35), clearcoat: 1, transmission: 0, emissive: '#0b5a72', emissiveIntensity: .45, envMapIntensity: 1.4 });
+  const poolW = physMat({ color: '#25b8d9', roughness: .03, normalMap: waterN, normalScale: new THREE.Vector2(.35, .35), clearcoat: 1, transmission: 0, emissive: '#0b5a72', emissiveIntensity: .45, envMapIntensity: 1.4 });
   box(34, .5, 12.6, mat('#eae7e0', { roughness: .4 }), cx + 2, .1, cz + 30, g);
   const pool = new THREE.Mesh(new THREE.PlaneGeometry(33, 11.6), poolW); pool.rotation.x = -Math.PI / 2; pool.position.set(cx + 2, .36, cz + 30); g.add(pool); pool.userData.dyn = true; ownFx.pool = pool;
   addBoxC('out', cx + 2, cz + 30, 17, 6.3);
@@ -1482,7 +1494,7 @@ function buildOwnerIsland() {
   { const hx = cx, hz = cz + 78; const pad = new THREE.Mesh(new THREE.CircleGeometry(11, 48), mat('#2b2f33', { roughness: .8 })); pad.rotation.x = -Math.PI / 2; pad.position.set(hx, .04, hz); pad.receiveShadow = true; g.add(pad);
     const hm = new THREE.MeshStandardMaterial({ map: signTex('H', null, '#2b2f33', '#ffffff', false), transparent: true }); const H = new THREE.Mesh(new THREE.PlaneGeometry(7, 3.5), hm); H.rotation.x = -Math.PI / 2; H.position.set(hx, .05, hz); g.add(H);
     const ring = new THREE.Mesh(new THREE.RingGeometry(10.2, 10.6, 64), new THREE.MeshStandardMaterial({ color: '#ffd23f', emissive: '#ffb000', emissiveIntensity: .9 })); ring.rotation.x = -Math.PI / 2; ring.position.set(hx, .05, hz); g.add(ring);
-    const heli = new THREE.Group(); heli.position.set(hx, 0, hz); heli.rotation.y = .6; g.add(heli); const body = mat('#101316', { metalness: .6, roughness: .25, }), win = new THREE.MeshPhysicalMaterial({ color: '#1a2a35', roughness: .05, metalness: .5, clearcoat: 1 });
+    const heli = new THREE.Group(); heli.position.set(hx, 0, hz); heli.rotation.y = .6; g.add(heli); const body = mat('#101316', { metalness: .6, roughness: .25, }), win = physMat({ color: '#1a2a35', roughness: .05, metalness: .5, clearcoat: 1 });
     const cab = new THREE.Mesh(new THREE.SphereGeometry(1.6, 24, 16), body); cab.scale.set(1, .85, 1.6); cab.position.y = 1.9; cab.castShadow = true; heli.add(cab);
     const ws = new THREE.Mesh(new THREE.SphereGeometry(1.62, 24, 16, 0, Math.PI * 2, 0, 1.1), win); ws.scale.set(1, .85, 1.6); ws.rotation.x = 1.2; ws.position.set(0, 1.95, .3); heli.add(ws);
     const tail = cyl(.25, .5, 6, body, 0, 2.2, -4.6, heli, 12); tail.rotation.x = Math.PI / 2; box(.12, 1.6, .9, body, 0, 2.9, -7.4, heli); box(.12, .1, 5, gold, 1.2, .1, 0, heli); box(.12, .1, 5, gold, -1.2, .1, 0, heli);
@@ -1497,7 +1509,7 @@ function buildOwnerIsland() {
     const hs = new THREE.Shape(); hs.moveTo(-9, -2.3); hs.lineTo(6, -2.3); hs.quadraticCurveTo(11, -1.6, 12, 0); hs.quadraticCurveTo(11, 1.6, 6, 2.3); hs.lineTo(-9, 2.3); hs.lineTo(-9, -2.3);
     const hg = new THREE.ExtrudeGeometry(hs, { depth: 2.4, bevelEnabled: true, bevelSize: .3, bevelThickness: .3, bevelSegments: 3 }); hg.rotateX(-Math.PI / 2); const hm = new THREE.Mesh(hg, hull); hm.castShadow = true; y.add(hm);
     box(20, .12, 4.4, new THREE.MeshStandardMaterial({ map: woodTex('#b08353', [6, 1]), roughness: .7 }), 0, 2.55, 0, y);
-    box(11, 1.8, 3.6, hull, -1, 3.5, 0, y); box(10.6, .9, 3.7, new THREE.MeshPhysicalMaterial({ color: '#0e1a22', roughness: .05, metalness: .6, clearcoat: 1 }), -1, 3.6, 0, y); box(6, 1.3, 3, hull, -2, 5, 0, y); box(5.6, .6, 3.1, new THREE.MeshPhysicalMaterial({ color: '#0e1a22', roughness: .05, metalness: .6, clearcoat: 1 }), -2, 5.1, 0, y);
+    box(11, 1.8, 3.6, hull, -1, 3.5, 0, y); box(10.6, .9, 3.7, physMat({ color: '#0e1a22', roughness: .05, metalness: .6, clearcoat: 1 }), -1, 3.6, 0, y); box(6, 1.3, 3, hull, -2, 5, 0, y); box(5.6, .6, 3.1, physMat({ color: '#0e1a22', roughness: .05, metalness: .6, clearcoat: 1 }), -2, 5.1, 0, y);
     box(20, .25, .1, gold, 0, 2.2, 2.35, y); y.rotation.y = .02;
     const nm = new THREE.MeshStandardMaterial({ map: signTex('IRON ONE', null, '#f7f7f4', '#14110a', false), transparent: true }); const nameP = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), nm); nameP.position.set(-7, 1.5, 2.72); y.add(nameP);
     addBoxC('out', jx - 4, jz + 9, 11, 3); }
@@ -1514,19 +1526,19 @@ const ownFx = { flames: [], fish: null, cinema: null, pool: null, rotor: null };
 // ---------- villa interior
 function buildOwnerVilla() {
   const W = 50, D = 36, H = 7;
-  const floor = new THREE.MeshPhysicalMaterial({ map: marbleTex('#e4ded4', '#7d766d', [6, 4]), roughness: .14, clearcoat: .7, clearcoatRoughness: .12 });
+  const floor = physMat({ map: marbleTex('#e4ded4', '#7d766d', [6, 4]), roughness: .14, clearcoat: .7, clearcoatRoughness: .12 });
   const r = room('own', 9, W, D, H, floor, new THREE.MeshStandardMaterial({ color: '#d8cfc2', side: THREE.BackSide, roughness: .9 }), [[-10, 6.2, 4, '#fff1d6', 38], [-14, 5, -13, '#5fd6ff', 26], [14, 6, 8, '#ffd28a', 30]], true);
   r.spawn = at(r, 0, D / 2 - 2.5); r.soft = .3;
   const gold = mat('#d4a94a', { metalness: 1, roughness: .25 }), dark = mat('#1b1c1f', { roughness: .45, metalness: .3 });
-  const leather = new THREE.MeshPhysicalMaterial({ color: '#efe6d6', roughness: .55, sheen: .6, sheenColor: new THREE.Color('#ffffff') });
-  const velvet = new THREE.MeshPhysicalMaterial({ color: '#1f3b4d', roughness: .9, sheen: 1, sheenColor: new THREE.Color('#9fd8ff'), sheenRoughness: .5 });
+  const leather = physMat({ color: '#efe6d6', roughness: .55, sheen: .6, sheenColor: new THREE.Color('#ffffff') });
+  const velvet = physMat({ color: '#1f3b4d', roughness: .9, sheen: 1, sheenColor: new THREE.Color('#9fd8ff'), sheenRoughness: .5 });
   const woodM = new THREE.MeshStandardMaterial({ map: woodTex('#5a3a22', [3, 3]), roughness: .5 });
   const S = (w, h, d, m, x, y, z, solid = true) => rb(r, w, h, d, m, x, y, z, solid);
   // ceiling with light coves + wood accent wall + entrance
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), mat('#faf8f4', { roughness: .9 })); ceil.rotation.x = Math.PI / 2; ceil.position.set(0, H - .02, 0); r.g.add(ceil);
   for (const [x, z, w, d] of [[-12, 4, 20, .12], [-12, -6, 20, .12], [12, 10, 20, .12]]) box(w, .05, d || .12, new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffe2a8', emissiveIntensity: 2 }), x, H - .06, z, r.g);
   box(W - .4, H - .2, .15, woodM, 0, H / 2, D / 2 - .1, r.g);
-  box(3.4, 4.2, .2, new THREE.MeshPhysicalMaterial({ color: '#2a2016', roughness: .3, clearcoat: .8 }), 0, 2.1, D / 2 - .2, r.g);
+  box(3.4, 4.2, .2, physMat({ color: '#2a2016', roughness: .3, clearcoat: .8 }), 0, 2.1, D / 2 - .2, r.g);
   interacts.push({ loc: 'own', door: true, dir: new V3(0, 0, 1), pos: at(r, 0, D / 2 - 1), r: 2, label: 'Villa verlassen', fn: exitShop });
   // panorama windows (sea view) on both sides of the entrance wall... and the long west wall
   const view = new THREE.MeshBasicMaterial({ map: seaViewTex(), toneMapped: false });
@@ -1545,9 +1557,9 @@ function buildOwnerVilla() {
   for (const [x, z, yaw] of [[-9.4, 8.6, -Math.PI / 2 - .3], [-12, 11.4, Math.PI]]) { const a = new THREE.Group(); a.position.set(x, 0, z); a.rotation.y = yaw; r.g.add(a);
     box(1.1, .42, 1.05, velvet, 0, .3, 0, a); box(1.1, .75, .25, velvet, 0, .78, -.42, a); for (const s of [-1, 1]) box(.2, .55, 1.05, velvet, s * .62, .45, 0, a); for (const s of [-1, 1]) for (const t of [-1, 1]) cyl(.03, .03, .1, gold, s * .45, .05, t * .4, a, 6);
     const wp = at(r, x, z); addBoxC('own', wp.x, wp.z, .55, .55); addSeat('own', wp.x - Math.sin(yaw) * .2, wp.z - Math.cos(yaw) * .2, yaw, 'sit', 'In den Sessel setzen', .05); }
-  const marbleTop = new THREE.MeshPhysicalMaterial({ map: marbleTex('#1d1d1f', '#c9c2b6'), roughness: .1, clearcoat: 1 });
+  const marbleTop = physMat({ map: marbleTex('#1d1d1f', '#c9c2b6'), roughness: .1, clearcoat: 1 });
   S(3.4, .42, 1.8, marbleTop, -14, .21, 7.4); box(3.5, .03, 1.9, gold, -14, .43, 7.4, r.g);
-  for (const [bx, bz, it] of [[-14.8, 7.2, '#e9d9a6'], [-13.4, 7.6, '#b5651d']]) cyl(.12, .1, .24, new THREE.MeshPhysicalMaterial({ color: it, transmission: .5, roughness: .1 }), bx, .55, bz, r.g, 12);
+  for (const [bx, bz, it] of [[-14.8, 7.2, '#e9d9a6'], [-13.4, 7.6, '#b5651d']]) cyl(.12, .1, .24, physMat({ color: it, transmission: .5, roughness: .1 }), bx, .55, bz, r.g, 12);
   // fireplace on the north wall of the living room
   S(6, 1.1, 1.2, mat('#2a2a2c', { roughness: .35 }), -14, .55, -D / 2 + 1.5 + 12); // hearth (as a wall-block in the middle of the room: x=-14, z=-4.5)
   box(6, 2.6, .5, marbleTop, -14, 2.4, -D / 2 + 1.25 + 12, r.g); const fireG = new THREE.Group(); fireG.position.set(-14, 1.15, -D / 2 + 1.5 + 12); r.g.add(fireG);
@@ -1558,24 +1570,24 @@ function buildOwnerVilla() {
   const plant = (x, z, s = 1) => { cyl(.42 * s, .32 * s, .8 * s, dark, x, .4 * s, z, r.g, 16); for (let k = 0; k < 7; k++) { const lf = new THREE.Mesh(new THREE.SphereGeometry(.5 * s, 10, 8), mat('#2f7a3b', { roughness: .8 })); lf.scale.set(.5, 1.6, .2); lf.position.set(x + Math.cos(k) * .35 * s, 1.5 * s, z + Math.sin(k) * .35 * s); lf.rotation.set(Math.sin(k) * .5, k, Math.cos(k) * .5); r.g.add(lf); } const wp = at(r, x, z); addBoxC('own', wp.x, wp.z, .45 * s, .45 * s); };
   plant(-23.5, 16.5, 1.4); plant(-23.5, -16.5, 1.4); plant(23.5, 16.5, 1.3); plant(-2.5, -16.5, 1.2);
   // ---- dining table (front left) — eat with an animation
-  { const tx = -10, tz = 14.6; S(5.6, .08, 1.8, new THREE.MeshPhysicalMaterial({ map: marbleTex('#f3f0ea', '#9a948c'), roughness: .1, clearcoat: 1 }), tx, .78, tz, true); for (const s of [-1, 1]) box(.12, .74, 1.4, gold, tx + s * 2.2, .37, tz, r.g);
+  { const tx = -10, tz = 14.6; S(5.6, .08, 1.8, physMat({ map: marbleTex('#f3f0ea', '#9a948c'), roughness: .1, clearcoat: 1 }), tx, .78, tz, true); for (const s of [-1, 1]) box(.12, .74, 1.4, gold, tx + s * 2.2, .37, tz, r.g);
     for (let k = 0; k < 4; k++) for (const sd of [-1, 1]) { const x = tx - 2.1 + k * 1.4, z = tz + sd * 1.35; const c = new THREE.Group(); c.position.set(x, 0, z); c.rotation.y = sd > 0 ? Math.PI : 0; r.g.add(c);
       box(.5, .06, .5, leather, 0, .48, 0, c); box(.5, .6, .06, leather, 0, .8, -.24, c); for (const a of [-1, 1]) for (const b of [-1, 1]) cyl(.02, .02, .46, gold, a * .2, .23, b * .2, c, 6);
       const wp = at(r, x, z); addSeat('own', wp.x, wp.z + sd * .08, sd > 0 ? Math.PI : 0, 'sit', 'An den Esstisch setzen', .03); }
     for (let k = 0; k < 3; k++) { cyl(.05, .05, .4, gold, tx - 1.4 + k * 1.4, 1, tz, r.g, 8); const fl = new THREE.Mesh(new THREE.SphereGeometry(.035, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffcf6a' })); fl.position.set(tx - 1.4 + k * 1.4, 1.24, tz); r.g.add(fl); }
     interacts.push({ loc: 'own', pos: at(r, tx, tz - 2.2), r: 3.4, label: 'Essen servieren lassen', fn: () => openMenu('Privatkoch', 'Was darf es sein, Chef?', [['Wagyu-Steak mit Trüffel', 0, () => consume('steak', 'Wagyu-Steak', 'fork', 10, 45, 0, 'eat')], ['Hummer-Pasta', 0, () => consume('pasta', 'Hummer-Pasta', 'fork', 10, 40, 0, 'eat')], ['Sushi-Platte', 0, () => consume('sushi', 'Sushi-Platte', 'fork', 8, 30, 0, 'eat')], ['Gold-Burger', 0, () => consume('burger', 'Gold-Burger', 'burger', 12, 40, 0, 'eat')], ['Döner Deluxe', 0, () => consume('doener', 'Döner Deluxe', 'doener', 10, 35, 0, 'eat')]]) }); }
   // ---- minibar (east, front): marble counter, backlit bottle wall, stools, butler
-  { const bx = 17, bz = 9; S(1.1, 1.1, 9, new THREE.MeshPhysicalMaterial({ map: marbleTex('#1d1d1f', '#c9c2b6', [1, 4]), roughness: .15, clearcoat: 1 }), bx, .55, bz); box(1.4, .07, 9.2, gold, bx, 1.13, bz, r.g);
+  { const bx = 17, bz = 9; S(1.1, 1.1, 9, physMat({ map: marbleTex('#1d1d1f', '#c9c2b6', [1, 4]), roughness: .15, clearcoat: 1 }), bx, .55, bz); box(1.4, .07, 9.2, gold, bx, 1.13, bz, r.g);
     box(.06, .06, 9, new THREE.MeshStandardMaterial({ color: '#ffd28a', emissive: '#ffb347', emissiveIntensity: 2.5 }), bx - .58, .12, bz, r.g);
     S(.6, 4.2, 10, mat('#141416', { roughness: .3 }), W / 2 - .35, 2.1, bz, false); const glow = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 3.4), new THREE.MeshStandardMaterial({ color: '#ffcf8a', emissive: '#ffb860', emissiveIntensity: 1.4 })); glow.position.set(W / 2 - .66, 2.5, bz); glow.rotation.y = -Math.PI / 2; r.g.add(glow);
-    for (let sh = 0; sh < 3; sh++) { box(.5, .04, 9.6, gold, W / 2 - .7, 1.2 + sh * 1.1, bz, r.g); for (let k = 0; k < 14; k++) { const col = pick(['#2d6a4f', '#5a2a12', '#f1d27a', '#9d0208', '#c9e4ff', '#3d2a14', '#e0b23c']); const bot = cyl(.07, .07, .42, new THREE.MeshPhysicalMaterial({ color: col, roughness: .1, transmission: .35, clearcoat: 1 }), W / 2 - .7, 1.45 + sh * 1.1, bz - 4.5 + k * .69, r.g, 10); cyl(.025, .03, .14, new THREE.MeshPhysicalMaterial({ color: col, roughness: .1 }), W / 2 - .7, 1.73 + sh * 1.1, bz - 4.5 + k * .69, r.g, 8); void bot; } }
+    for (let sh = 0; sh < 3; sh++) { box(.5, .04, 9.6, gold, W / 2 - .7, 1.2 + sh * 1.1, bz, r.g); for (let k = 0; k < 14; k++) { const col = pick(['#2d6a4f', '#5a2a12', '#f1d27a', '#9d0208', '#c9e4ff', '#3d2a14', '#e0b23c']); const bot = cyl(.07, .07, .42, physMat({ color: col, roughness: .1, transmission: .35, clearcoat: 1 }), W / 2 - .7, 1.45 + sh * 1.1, bz - 4.5 + k * .69, r.g, 10); cyl(.025, .03, .14, physMat({ color: col, roughness: .1 }), W / 2 - .7, 1.73 + sh * 1.1, bz - 4.5 + k * .69, r.g, 8); void bot; } }
     for (let k = 0; k < 5; k++) { const z = bz - 3.6 + k * 1.8, x = bx - 1.35; cyl(.04, .04, .76, gold, x, .38, z, r.g, 8); cyl(.24, .26, .05, dark, x, .02, z, r.g, 16); cyl(.26, .24, .12, leather, x, .8, z, r.g, 18); const wp = at(r, x, z); addSeat('own', wp.x - .1, wp.z, Math.PI / 2, 'stool', 'An die Bar setzen', .1); }
     npcAt(r, bx + 1.6, bz, -Math.PI / 2, 'idle', '#111');
     interacts.push({ loc: 'own', pos: at(r, bx - 1.6, bz), r: 4.8, label: 'Minibar: Drinks bestellen', fn: () => drinkMenu('Minibar', 'Alles aufs Haus, Chef. Trink verantwortungsvoll – das hier ist nur ein Spiel.', ['champ', 'sekt', 'whisky', 'mojito', 'sunrise', 'beer', 'cola', 'water', 'virgin']) }); }
   // ---- XXL aquarium (north-west wall): 20 m long, fish swim, bubbles, sway
   { const ax = -13, az = -D / 2 + 1.6, AW = 20, AH = 4.6, AD = 2.2; const ag = new THREE.Group(); ag.position.set(ax, 0, az); r.g.add(ag);
     box(AW + .6, .9, AD + .6, dark, 0, .45, 0, ag); box(AW + .6, .4, AD + .6, dark, 0, AH + 1.1, 0, ag);
-    const water = new THREE.Mesh(new THREE.BoxGeometry(AW, AH, AD), new THREE.MeshPhysicalMaterial({ color: '#2aa7d6', roughness: .05, transmission: .55, thickness: 2, transparent: true, opacity: .42, emissive: '#06415e', emissiveIntensity: .6, depthWrite: false })); water.position.y = .9 + AH / 2; water.renderOrder = 2; ag.add(water);
+    const water = new THREE.Mesh(new THREE.BoxGeometry(AW, AH, AD), physMat({ color: '#2aa7d6', roughness: .05, transmission: .55, thickness: 2, transparent: true, opacity: .42, emissive: '#06415e', emissiveIntensity: .6, depthWrite: false })); water.position.y = .9 + AH / 2; water.renderOrder = 2; ag.add(water);
     const back = new THREE.Mesh(new THREE.PlaneGeometry(AW, AH), new THREE.MeshBasicMaterial({ map: canvasTex(1024, 256, (g2, w, h) => { const gr = g2.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#1e8fc4'); gr.addColorStop(1, '#063a5a'); g2.fillStyle = gr; g2.fillRect(0, 0, w, h); g2.fillStyle = 'rgba(255,255,255,.07)'; for (let k = 0; k < 20; k++) { g2.beginPath(); g2.moveTo(k * 60, 0); g2.lineTo(k * 60 + 40, 0); g2.lineTo(k * 60 + 120, h); g2.lineTo(k * 60 + 90, h); g2.fill(); } }), toneMapped: false })); back.position.set(0, .9 + AH / 2, -AD / 2 + .02); ag.add(back);
     const sand = new THREE.Mesh(new THREE.BoxGeometry(AW, .3, AD), mat('#e8d6a8', { roughness: 1 })); sand.position.y = 1.05; ag.add(sand);
     const rr = hashRng('reef'); const coralCols = ['#ff5f7e', '#ffb347', '#b66bff', '#5ef2c9', '#ff7a45', '#f9f871'];
@@ -1601,13 +1613,13 @@ function buildOwnerVilla() {
     const c = document.createElement('canvas'); c.width = 960; c.height = 400; const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
     box(16.6, 6, .3, dark, 13.8, 3.6, -D / 2 + .2, r.g);
     const scr = new THREE.Mesh(new THREE.PlaneGeometry(16, 5.6), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })); scr.position.set(13.8, 3.6, -D / 2 + .4); r.g.add(scr);
-    for (const sd of [-1, 1]) { const cu = box(1.2, H - .4, .3, new THREE.MeshPhysicalMaterial({ color: '#7a0f24', roughness: .9, sheen: 1, sheenColor: new THREE.Color('#ff6a8a') }), 13.8 + sd * 8.8, H / 2, -D / 2 + .5, r.g); void cu; }
+    for (const sd of [-1, 1]) { const cu = box(1.2, H - .4, .3, physMat({ color: '#7a0f24', roughness: .9, sheen: 1, sheenColor: new THREE.Color('#ff6a8a') }), 13.8 + sd * 8.8, H / 2, -D / 2 + .5, r.g); void cu; }
     ownFx.cinema = { c, tex, film: 0, t0: 0, on: false, last: 0 };
     for (let row = 0; row < 3; row++) for (let k = 0; k < 5; k++) { const x = 8 + k * 2.9, z = -8.5 + row * 3.2, y0 = row * .35; if (row) box(16, y0, 3.2, mat('#2a0d1a', { roughness: 1 }), 13.8, y0 / 2, z, r.g);
       const rc = new THREE.Group(); rc.position.set(x, y0, z); r.g.add(rc); box(1.1, .5, 1.2, velvet, 0, .3, 0, rc); box(1.1, 1, .3, velvet, 0, .9, .5, rc); for (const s of [-1, 1]) box(.18, .6, 1.2, dark, s * .64, .4, 0, rc); cyl(.06, .05, .12, gold, .64, .76, -.4, rc, 8);
       const wp = at(r, x, z); addSeat('own', wp.x, wp.z + .25, Math.PI, 'lounge', 'In den Kinosessel setzen', .2 + y0); addBoxC('own', wp.x, wp.z + .15, .55, .5); }
     // popcorn machine
-    { const px = 5, pz = -15; box(1, 1, .8, mat('#b3121b', { roughness: .5 }), px, .5, pz, r.g); const gl = box(1, 1, .8, new THREE.MeshPhysicalMaterial({ color: '#fff', transmission: .8, roughness: .05, transparent: true, opacity: .4 }), px, 1.5, pz, r.g); void gl; box(.9, .45, .7, mat('#ffe08a', { roughness: 1, emissive: '#ffcf4a', emissiveIntensity: .3 }), px, 1.25, pz, r.g); box(1.05, .2, .85, mat('#b3121b'), px, 2.1, pz, r.g); const wp = at(r, px, pz); addBoxC('own', wp.x, wp.z, .6, .5);
+    { const px = 5, pz = -15; box(1, 1, .8, mat('#b3121b', { roughness: .5 }), px, .5, pz, r.g); const gl = box(1, 1, .8, physMat({ color: '#fff', transmission: .8, roughness: .05, transparent: true, opacity: .4 }), px, 1.5, pz, r.g); void gl; box(.9, .45, .7, mat('#ffe08a', { roughness: 1, emissive: '#ffcf4a', emissiveIntensity: .3 }), px, 1.25, pz, r.g); box(1.05, .2, .85, mat('#b3121b'), px, 2.1, pz, r.g); const wp = at(r, px, pz); addBoxC('own', wp.x, wp.z, .6, .5);
       interacts.push({ loc: 'own', pos: at(r, px, pz + 1.3), r: 1.6, label: 'Popcorn nehmen', fn: () => consume('pop', 'Popcorn', 'burger', 6, 12, 0, 'eat') }); }
     interacts.push({ loc: 'own', pos: at(r, 13.8, -12), r: 6, label: 'Film wählen (Kino)', fn: () => openMenu('Iron Kino', 'Kurzfilme in Endlosschleife. Setz dich in einen Sessel!', FILMS.map((f, k) => [f.name + ' · ' + f.len, 0, () => startFilm(k)]).concat([['Kino aus', 0, () => { ownFx.cinema.on = false; drawCinema(0); }]])) }); }
   // ---- owner control: open the island for guests
@@ -1708,7 +1720,7 @@ function tileTex(a = '#e9f4f7', b = '#cfe6ee', rep = [4, 4], mosaic = false) {
   return canvasTex(256, 256, (g, w, h) => { const n = mosaic ? 16 : 8, s = w / n; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { g.fillStyle = mosaic ? (Math.random() < .3 ? b : a) : a; g.fillRect(x * s, y * s, s, s); } g.strokeStyle = 'rgba(120,140,150,.45)'; g.lineWidth = mosaic ? 1.2 : 2; for (let k = 0; k <= n; k++) { g.beginPath(); g.moveTo(k * s, 0); g.lineTo(k * s, h); g.moveTo(0, k * s); g.lineTo(w, k * s); g.stroke(); } }, rep);
 }
 let poolWaterM = null;
-function poolWater() { return poolWaterM ||= new THREE.MeshPhysicalMaterial({ color: '#0f8fb5', roughness: .05, normalMap: waterN, normalScale: new THREE.Vector2(.3, .3), clearcoat: .6, emissive: '#06506a', emissiveIntensity: .3, transparent: true, opacity: .9, envMapIntensity: .7 }); }
+function poolWater() { return poolWaterM ||= physMat({ color: '#0f8fb5', roughness: .05, normalMap: waterN, normalScale: new THREE.Vector2(.3, .3), clearcoat: .6, emissive: '#06506a', emissiveIntensity: .3, transparent: true, opacity: .9, envMapIntensity: .7 }); }
 function holePlane(x0, x1, z0, z1, holes, m, y, parent) { // ground plane (x0..x1, z0..z1) with rectangular holes, uv 0..1
   const sh = new THREE.Shape(); sh.moveTo(x0, -z0); sh.lineTo(x1, -z0); sh.lineTo(x1, -z1); sh.lineTo(x0, -z1); sh.lineTo(x0, -z0);
   for (const h of holes) { if (h.x1 < x0 || h.x0 > x1 || h.z1 < z0 || h.z0 > z1) continue; const p = new THREE.Path(); p.moveTo(h.x0, -h.z0); p.lineTo(h.x0, -h.z1); p.lineTo(h.x1, -h.z1); p.lineTo(h.x1, -h.z0); p.lineTo(h.x0, -h.z0); sh.holes.push(p); }
@@ -1765,7 +1777,7 @@ function buildSpaIsland() {
     for (const s of slides) {
       const rd = makeRide(s.id, s.pts, { closed: false, v0: 6, seat: .1, fun: 18, hello: `Rutsche „${s.name}“ – los geht's!`, bye: 'Platsch! Im Pool gelandet.', exit: new V3(1205, 0, 375),
         speed: (u, p, v, dt) => clamp(v + 7 * dt, 6, s.id === 'spaTurbo' ? 22 : 16), events: [{ u: .985, fn: () => { sfx('splash'); splash(s.pts[s.pts.length - 1].clone().setY(.6)); } }] });
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(rd.curve, 220, 1.05, 14, false), new THREE.MeshPhysicalMaterial({ color: s.col, roughness: .2, clearcoat: 1, side: THREE.DoubleSide, transparent: true, opacity: .88 })); tube.geometry.translate(0, .9, 0); g.add(tube);
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(rd.curve, 220, 1.05, 14, false), physMat({ color: s.col, roughness: .2, clearcoat: 1, side: THREE.DoubleSide, transparent: true, opacity: .88 })); tube.geometry.translate(0, .9, 0); g.add(tube);
       supports(rd.curve, 5, mat('#cfd6dc', { metalness: .8 }), g, 2); rd.cart = new THREE.Group(); rd.cart.visible = false; scene.add(rd.cart);
     }
     interacts.push({ loc: 'out', pos: new V3(tx + 3.5, 0, tz - 3.5), r: 3.4, label: 'Rutschen: Turm hoch', fn: () => { if (!spa.pass) return toast('Erst ein Ticket kaufen.', '#ffb347'); openMenu('Rutschenturm', '17 m hoch. Welche Rutsche?', slides.map(s => [s.name, 0, () => startRide(s.id)])); } }); }
@@ -1773,7 +1785,7 @@ function buildSpaIsland() {
   for (const [k, wx, wz] of [[0, 1262, 322], [1, 1274, 336], [2, 1262, 350]]) {
     const R = 2.4, surf = .7; const tub = new THREE.Mesh(new THREE.CylinderGeometry(R + .45, R + .55, surf + .15, 40, 1, true), rimM); tub.position.set(wx, (surf + .15) / 2, wz); g.add(tub);
     const top = new THREE.Mesh(new THREE.RingGeometry(R, R + .45, 40), rimM); top.rotation.x = -Math.PI / 2; top.position.set(wx, surf + .15, wz); g.add(top);
-    const w = new THREE.Mesh(new THREE.CircleGeometry(R, 40), new THREE.MeshPhysicalMaterial({ color: '#7fe6f2', roughness: .1, normalMap: waterN, normalScale: new THREE.Vector2(1.2, 1.2), emissive: '#1fb0c9', emissiveIntensity: .5, clearcoat: 1, transparent: true, opacity: .85 })); w.rotation.x = -Math.PI / 2; w.position.set(wx, surf, wz); w.userData.dyn = true; g.add(w); spa.steam.push({ whirl: w });
+    const w = new THREE.Mesh(new THREE.CircleGeometry(R, 40), physMat({ color: '#7fe6f2', roughness: .1, normalMap: waterN, normalScale: new THREE.Vector2(1.2, 1.2), emissive: '#1fb0c9', emissiveIntensity: .5, clearcoat: 1, transparent: true, opacity: .85 })); w.rotation.x = -Math.PI / 2; w.position.set(wx, surf, wz); w.userData.dyn = true; g.add(w); spa.steam.push({ whirl: w });
     const bub = new THREE.InstancedMesh(new THREE.SphereGeometry(.06, 6, 4), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .7 }), 40); bub.frustumCulled = false; bub.userData.dyn = true; g.add(bub); spa.steam.push({ bub, x: wx, z: wz, R, surf, d: Array.from({ length: 40 }, () => [Math.random() * 6.28, Math.random() * R * .9, Math.random()]) });
     const wp = new V3(wx, 0, wz); addBox('out', wx - R - .55, wx + R + .55, wz - R - .55, wz - R - .1); addBox('out', wx - R - .55, wx + R + .55, wz + R + .1, wz + R + .55); addBox('out', wx - R - .55, wx - R - .1, wz - R, wz + R); addBox('out', wx + R + .1, wx + R + .55, wz - R, wz + R); void wp;
     for (let s = 0; s < 5; s++) { const a = s / 5 * Math.PI * 2 + k; const st = addSeat('out', wx + Math.cos(a) * (R - .55), wz + Math.sin(a) * (R - .55), Math.atan2(-Math.cos(a), -Math.sin(a)), 'sit', 'In den Whirlpool setzen', .05); st.exit = new V3(wx + Math.cos(a) * (R + 1.5), 0, wz + Math.sin(a) * (R + 1.5)); st.needPass = true; }
@@ -1788,7 +1800,7 @@ function buildSpaIsland() {
     box(W, 5, D, woodM, hx, 2.5, hz, g); box(W + 2, .5, D + 2, roof, hx, 5.25, hz, g); addBoxC('out', hx, hz, W / 2, D / 2);
     const smm = new THREE.MeshStandardMaterial({ map: signTex('SAUNAWELT', 'Finnisch · Bio · Dampfbad', '#2b1a10', '#ffd28a', true), emissive: '#fff', emissiveIntensity: .45 }); smm.emissiveMap = smm.map; const sms = new THREE.Mesh(new THREE.PlaneGeometry(10, 2.3), smm); sms.position.set(hx, 6.8, hz - D / 2 - 1); sms.rotation.y = Math.PI; g.add(sms); box(10.4, 2.6, .3, roof, hx, 6.8, hz - D / 2 - .8, g);
     [['sauna1', 'Finnische Sauna (90 °C)', -16], ['sauna2', 'Bio-Sauna (60 °C)', 0], ['steam', 'Dampfbad', 16]].forEach(([id, name, dx]) => {
-      const door = new V3(hx + dx, 0, hz - D / 2 - 1.6); box(2.2, 3.4, .2, new THREE.MeshPhysicalMaterial({ color: '#c99a6a', roughness: .3, transmission: .2 }), hx + dx, 1.7, hz - D / 2 - .1, g);
+      const door = new V3(hx + dx, 0, hz - D / 2 - 1.6); box(2.2, 3.4, .2, physMat({ color: '#c99a6a', roughness: .3, transmission: .2 }), hx + dx, 1.7, hz - D / 2 - .1, g);
       const lm = new THREE.MeshStandardMaterial({ map: signTex(name, null, '#2b1a10', '#ffd28a', false) }); const lb = new THREE.Mesh(new THREE.PlaneGeometry(3.4, .6), lm); lb.position.set(hx + dx, 3.9, hz - D / 2 - .12); lb.rotation.y = Math.PI; g.add(lb);
       shopDoors[id] = { pos: door, n: new V3(0, 0, -1) };
       interacts.push({ loc: 'out', door: true, dr: 2.1, dir: new V3(0, 0, 1), pos: door, r: 2.4, label: `${name} betreten`, fn: () => spa.pass ? enterShop(id) : toast('Erst ein Ticket an der Kasse kaufen (50 €).', '#ffb347') });
@@ -1912,17 +1924,17 @@ function foodRooms() {
     for (const [x, z] of [[-4, 1.5], [3.5, 1.5]]) tableSet(r, x, z, mat('#f4f1ea', { roughness: .6 }), 4, mat('#c1121f', { roughness: .5 }));
     interacts.push({ loc: 'doener', pos: at(r, 0, -2), r: 2.4, label: 'Bestellen (Iron Döner)', fn: () => openMenu('Iron Döner', 'Mit alles? Gerne!', [...foodMenuItems(['doener', 'duerum', 'lahmacun', 'fries']), ...drinkItems(['ayran', 'cola', 'water'])]) }); }
   // ---- NEON GOLDENE MAHLZEIT: fine dining, chandeliers, piano, waiters bring the food to your table
-  { const r = room('gold', 15, 30, 20, 6.5, new THREE.MeshPhysicalMaterial({ map: woodTex('#3a2414', [8, 6]), roughness: .25, clearcoat: .6 }), new THREE.MeshStandardMaterial({ color: '#2a2219', side: THREE.BackSide, roughness: .85 }), [[0, 5.6, -1, '#ffd9a0', 55], [-8, 5, 3, '#ffcf8a', 25], [9, 5, -5, '#ffcf8a', 25]]);
+  { const r = room('gold', 15, 30, 20, 6.5, physMat({ map: woodTex('#3a2414', [8, 6]), roughness: .25, clearcoat: .6 }), new THREE.MeshStandardMaterial({ color: '#2a2219', side: THREE.BackSide, roughness: .85 }), [[0, 5.6, -1, '#ffd9a0', 55], [-8, 5, 3, '#ffcf8a', 25], [9, 5, -5, '#ffcf8a', 25]]);
     r.soft = .35; const cloth = mat('#f6f2ea', { roughness: .9 });
     // gold wall panels + chandeliers
     for (const x of [-12, -6, 0, 6, 12]) box(.1, 4.2, .1, gold, x, 2.6, -9.9, r.g); box(30, .12, .1, gold, 0, 4.75, -9.9, r.g); box(30, .12, .1, gold, 0, .5, -9.9, r.g);
-    for (const [x, z] of [[-7, -2], [0, -2], [7, -2], [-7, 4], [0, 4], [7, 4]]) { cyl(.01, .01, 1, mat('#222'), x, 6, z, r.g, 4); const ch = new THREE.Group(); ch.position.set(x, 5.3, z); r.g.add(ch); const ring = new THREE.Mesh(new THREE.TorusGeometry(.55, .035, 8, 32), gold); ring.rotation.x = Math.PI / 2; ch.add(ring); for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; const b2 = new THREE.Mesh(new THREE.SphereGeometry(.07, 8, 6), new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffd9a0', emissiveIntensity: 2.5 })); b2.position.set(Math.cos(a) * .55, .05, Math.sin(a) * .55); ch.add(b2); } for (let k = 0; k < 10; k++) { const c = new THREE.Mesh(new THREE.OctahedronGeometry(.05, 0), new THREE.MeshPhysicalMaterial({ color: '#fff', transmission: .8, roughness: 0 })); c.position.set(Math.cos(k) * .4, -.25 - (k % 3) * .1, Math.sin(k) * .4); ch.add(c); } }
+    for (const [x, z] of [[-7, -2], [0, -2], [7, -2], [-7, 4], [0, 4], [7, 4]]) { cyl(.01, .01, 1, mat('#222'), x, 6, z, r.g, 4); const ch = new THREE.Group(); ch.position.set(x, 5.3, z); r.g.add(ch); const ring = new THREE.Mesh(new THREE.TorusGeometry(.55, .035, 8, 32), gold); ring.rotation.x = Math.PI / 2; ch.add(ring); for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; const b2 = new THREE.Mesh(new THREE.SphereGeometry(.07, 8, 6), new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffd9a0', emissiveIntensity: 2.5 })); b2.position.set(Math.cos(a) * .55, .05, Math.sin(a) * .55); ch.add(b2); } for (let k = 0; k < 10; k++) { const c = new THREE.Mesh(new THREE.OctahedronGeometry(.05, 0), physMat({ color: '#fff', transmission: .8, roughness: 0 })); c.position.set(Math.cos(k) * .4, -.25 - (k % 3) * .1, Math.sin(k) * .4); ch.add(c); } }
     for (const [x, z] of [[-9, -3], [-3, -3], [3, -3], [9, -3], [-9, 3], [-3, 3], [3, 3], [9, 3]]) tableSet(r, x, z, cloth, 4, mat('#2a1a10', { roughness: .4 }));
     // kitchen pass with chef + bar
     rb(r, 8, 1.2, 1, mat('#1b1712', { roughness: .3 }), 0, .6, -8.6); box(8.2, .06, 1.1, gold, 0, 1.23, -8.6, r.g); const pass = new THREE.Mesh(new THREE.PlaneGeometry(8, 1.6), new THREE.MeshStandardMaterial({ color: '#ffe9c4', emissive: '#ffd28a', emissiveIntensity: .8 })); pass.position.set(0, 2.2, -9.85); r.g.add(pass);
     npcAt(r, -1.5, -9.3, 0, 'idle', '#ffffff'); npcAt(r, 1.8, -9.3, 0, 'idle', '#ffffff');
     rb(r, 1, 1.1, 6, mat('#1b1712', { roughness: .3 }), 13.6, .55, 5); box(1.2, .06, 6.2, gold, 13.6, 1.13, 5, r.g);
-    for (let k = 0; k < 9; k++) cyl(.06, .06, .38, new THREE.MeshPhysicalMaterial({ color: pick(['#5a0f1a', '#e9d9a6', '#2d6a4f']), transmission: .4, roughness: .1 }), 14.6, 1.6 + (k % 3) * .45, 2.8 + (k / 3 | 0) * 2, r.g, 10);
+    for (let k = 0; k < 9; k++) cyl(.06, .06, .38, physMat({ color: pick(['#5a0f1a', '#e9d9a6', '#2d6a4f']), transmission: .4, roughness: .1 }), 14.6, 1.6 + (k % 3) * .45, 2.8 + (k / 3 | 0) * 2, r.g, 10);
     // piano
     { const pg = new THREE.Group(); pg.position.set(-12, 0, -7); pg.rotation.y = .6; r.g.add(pg); const pb = mat('#0b0b0d', { roughness: .15, metalness: .2 }); box(1.6, .35, 2.2, pb, 0, 1, 0, pg); for (const [a, b2] of [[-.7, -1], [.7, -1], [0, .9]]) cyl(.06, .06, .85, pb, a, .43, b2, pg, 8); box(1.5, .06, .25, mat('#f4f1ea'), 0, .98, 1.2, pg); const lid = box(1.6, .03, 2.1, pb, 0, 1.6, -.1, pg); lid.rotation.x = -.5; const wp = at(r, -12, -7); addBoxC('gold', wp.x, wp.z, 1.2, 1.3); }
     const sgm = new THREE.MeshStandardMaterial({ map: signTex('NEON GOLDENE MAHLZEIT', 'Fine Dining', '#14110a', '#f1c84b', true), emissive: '#fff', emissiveIntensity: .7 }); sgm.emissiveMap = sgm.map; const sg = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.6), sgm); sg.position.set(0, 5.6, -9.85); r.g.add(sg);
@@ -1933,13 +1945,13 @@ function foodRooms() {
       openMenu('Neon Goldene Mahlzeit', 'Der Kellner bringt es an deinen Tisch.', [...['schnitzel', 'pasta', 'filet', 'salmon', 'tiramisu'].map(k => { const f = FOODS[k]; return [f[0], f[4], () => orderAtTable(() => consume(k, f[0], f[1], f[2], f[3], 0, 'eat'), f[0])]; }), ...['wine', 'whitewine', 'champ', 'water'].map(k => { const d = DRINKS[k]; return [d[0] + (d[4] ? ' 🍸' : ''), d[5], () => orderAtTable(() => consume(k, d[0], d[1], d[2], d[3], d[4]), d[0])]; })]); } }); }
   // ---- 3 bars with different styles
   const bar = (id, idx, W, D, wallC, floorC, accent, title, list, lights) => {
-    const r = room(id, idx, W, D, 4.8, new THREE.MeshPhysicalMaterial({ color: floorC, roughness: .25, clearcoat: .5 }), new THREE.MeshStandardMaterial({ color: wallC, side: THREE.BackSide, roughness: .85 }), lights); r.soft = .42;
+    const r = room(id, idx, W, D, 4.8, physMat({ color: floorC, roughness: .25, clearcoat: .5 }), new THREE.MeshStandardMaterial({ color: wallC, side: THREE.BackSide, roughness: .85 }), lights); r.soft = .42;
     rb(r, 1, 1.1, D - 5, mat('#141416', { roughness: .3, metalness: .3 }), W / 2 - 3, .55, -1); box(1.2, .06, D - 4.8, new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: .6 }), W / 2 - 3, 1.13, -1, r.g);
     box(.6, 3, D - 4, mat('#0d0d10'), W / 2 - .4, 1.8, -1, r.g); const glow = new THREE.Mesh(new THREE.PlaneGeometry(D - 4.5, 2.4), new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: .7 })); glow.position.set(W / 2 - .72, 2, -1); glow.rotation.y = -Math.PI / 2; r.g.add(glow);
-    for (let sh = 0; sh < 3; sh++) for (let k = 0; k < 10; k++) cyl(.06, .06, .36, new THREE.MeshPhysicalMaterial({ color: pick(['#2d6a4f', '#5a2a12', '#f1d27a', '#9d0208', '#c9e4ff', '#e0b23c']), roughness: .1, transmission: .35 }), W / 2 - .8, 1.2 + sh * .8, -1 - (D - 5) / 2 + .5 + k * (D - 6) / 9, r.g, 10);
+    for (let sh = 0; sh < 3; sh++) for (let k = 0; k < 10; k++) cyl(.06, .06, .36, physMat({ color: pick(['#2d6a4f', '#5a2a12', '#f1d27a', '#9d0208', '#c9e4ff', '#e0b23c']), roughness: .1, transmission: .35 }), W / 2 - .8, 1.2 + sh * .8, -1 - (D - 5) / 2 + .5 + k * (D - 6) / 9, r.g, 10);
     npcAt(r, W / 2 - 1.6, -1, -Math.PI / 2, 'idle', '#111');
     for (let k = 0; k < 5; k++) { const z = -1 - (D - 6) / 2 + k * (D - 6) / 4, x = W / 2 - 4.3; cyl(.04, .04, .76, mat('#888', { metalness: 1 }), x, .38, z, r.g, 8); cyl(.26, .24, .1, new THREE.MeshStandardMaterial({ color: accent, roughness: .6 }), x, .8, z, r.g, 16); const wp = at(r, x, z); addSeat(id, wp.x - .1, wp.z, Math.PI / 2, 'stool', 'An die Bar setzen', .1); }
-    for (const [x, z] of [[-W / 2 + 3, -D / 2 + 3], [-W / 2 + 3, 1.5]]) { for (const [dx, dz, yaw] of [[0, -1.2, 0], [0, 1.2, Math.PI]]) { const s2 = new THREE.Group(); s2.position.set(x + dx, 0, z + dz); s2.rotation.y = yaw; r.g.add(s2); box(2.2, .42, .8, new THREE.MeshPhysicalMaterial({ color: accent, roughness: .8, sheen: .6 }), 0, .25, 0, s2); box(2.2, .7, .2, new THREE.MeshPhysicalMaterial({ color: accent, roughness: .8, sheen: .6 }), 0, .7, -.35, s2); for (const t of [-.5, .5]) { const wp = at(r, x + dx + t * Math.cos(yaw), z + dz); addSeat(id, wp.x, wp.z - Math.cos(yaw) * .08, yaw, 'sit', 'Hinsetzen', .0); } } rb(r, 1.6, .5, .8, mat('#141416', { roughness: .2, metalness: .4 }), x, .25, z); }
+    for (const [x, z] of [[-W / 2 + 3, -D / 2 + 3], [-W / 2 + 3, 1.5]]) { for (const [dx, dz, yaw] of [[0, -1.2, 0], [0, 1.2, Math.PI]]) { const s2 = new THREE.Group(); s2.position.set(x + dx, 0, z + dz); s2.rotation.y = yaw; r.g.add(s2); box(2.2, .42, .8, physMat({ color: accent, roughness: .8, sheen: .6 }), 0, .25, 0, s2); box(2.2, .7, .2, physMat({ color: accent, roughness: .8, sheen: .6 }), 0, .7, -.35, s2); for (const t of [-.5, .5]) { const wp = at(r, x + dx + t * Math.cos(yaw), z + dz); addSeat(id, wp.x, wp.z - Math.cos(yaw) * .08, yaw, 'sit', 'Hinsetzen', .0); } } rb(r, 1.6, .5, .8, mat('#141416', { roughness: .2, metalness: .4 }), x, .25, z); }
     const sgm = new THREE.MeshStandardMaterial({ map: signTex(title, null, '#0a0a0e', accent, true), emissive: '#fff', emissiveIntensity: .8 }); sgm.emissiveMap = sgm.map; const sg = new THREE.Mesh(new THREE.PlaneGeometry(5, 1.1), sgm); sg.position.set(0, 3.6, -D / 2 + .06); r.g.add(sg);
     box(W - 2, .05, .05, neon(accent), 0, 4.7, -D / 2 + .1, r.g);
     interacts.push({ loc: id, pos: at(r, W / 2 - 4.8, -1), r: 3.4, label: `${title}: Drinks bestellen`, fn: () => drinkMenu(title, 'Prost! (🍸 = mit Alkohol, nur im Spiel)', list, false, foodMenuItems(['chips'])) });
@@ -2032,7 +2044,7 @@ function makeSkeleton() { const g = new THREE.Group(); const bn = mat('#efe9d8',
   const sk = new THREE.Mesh(new THREE.SphereGeometry(.32, 14, 10), bn); sk.position.y = 1.95; g.add(sk); for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(.08, 8, 6), new THREE.MeshStandardMaterial({ color: '#0f0', emissive: '#3f3', emissiveIntensity: 3 })); e.position.set(s * .12, 2.0, .27); g.add(e); }
   cyl(.04, .04, .9, bn, 0, 1.35, 0, g, 6); for (let k = 0; k < 5; k++) { const rb2 = new THREE.Mesh(new THREE.TorusGeometry(.22 - k * .015, .025, 6, 16, Math.PI * 1.6), bn); rb2.position.y = 1.65 - k * .12; rb2.rotation.x = Math.PI / 2; g.add(rb2); }
   for (const s of [-1, 1]) { const a = cyl(.035, .035, .9, bn, s * .32, 1.3, .2, g, 6); a.rotation.x = -.9; const l = cyl(.04, .04, 1, bn, s * .14, .5, 0, g, 6); void l; void a; } return g; }
-function cartMesh(col, w = 1.6, l = 2.4, log) { const g = new THREE.Group(); const m = log ? mat('#7a5230', { roughness: .9 }) : new THREE.MeshPhysicalMaterial({ color: col, metalness: .4, roughness: .3, clearcoat: 1 });
+function cartMesh(col, w = 1.6, l = 2.4, log) { const g = new THREE.Group(); const m = log ? mat('#7a5230', { roughness: .9 }) : physMat({ color: col, metalness: .4, roughness: .3, clearcoat: 1 });
   box(w, .5, l, m, 0, .35, 0, g); box(w, .7, .15, m, 0, .8, -l / 2 + .1, g); box(w - .3, .35, .5, mat('#222'), 0, .7, 0, g); if (!log) box(w, .12, .2, mat('#ffd166', { emissive: '#ffb347', emissiveIntensity: .8 }), 0, .6, l / 2, g); g.visible = false; scene.add(g); return g; }
 function stringLights(a, b, n, parent) { const cols = ['#ff3d8b', '#ffd166', '#19e3c6', '#7b5cff']; for (let k = 0; k <= n; k++) { const t = k / n; const p = a.clone().lerp(b, t); p.y -= Math.sin(t * Math.PI) * 1.2; const s = new THREE.Mesh(new THREE.SphereGeometry(.12, 8, 6), new THREE.MeshStandardMaterial({ color: cols[k % 4], emissive: cols[k % 4], emissiveIntensity: 2 })); s.position.copy(p); parent.add(s); } }
 function signBoard(text, sub, x, y, z, rotY, parent, bg = '#1a1030', fg = '#ffd166') { const m = new THREE.MeshStandardMaterial({ map: signTex(text, sub, bg, fg, true), emissive: '#fff', emissiveIntensity: .3 }); m.emissiveMap = m.map; const s = new THREE.Mesh(new THREE.PlaneGeometry(8, 2), m); s.position.set(x, y, z); s.rotation.y = rotY; parent.add(s); return s; }
@@ -2040,7 +2052,7 @@ function signBoard(text, sub, x, y, z, rotY, parent, bg = '#1a1030', fg = '#ffd1
 function buildFunPark() {
   const P = new THREE.Group(); P.name = 'funpark'; scene.add(P);
   const steel = mat('#d8dde3', { metalness: .8, roughness: .3 }), red = mat('#d62839', { roughness: .5 }), wood = mat('#8a6a48', { roughness: .9 });
-  const waterM = new THREE.MeshPhysicalMaterial({ color: '#2bb6d6', roughness: .05, normalMap: waterN, normalScale: new THREE.Vector2(.4, .4), clearcoat: 1, emissive: '#0a4a5a', emissiveIntensity: .25, side: THREE.DoubleSide });
+  const waterM = physMat({ color: '#2bb6d6', roughness: .05, normalMap: waterN, normalScale: new THREE.Vector2(.4, .4), clearcoat: 1, emissive: '#0a4a5a', emissiveIntensity: .25, side: THREE.DoubleSide });
   // entrance arch + plaza paths
   const plaza = new THREE.Mesh(new THREE.PlaneGeometry(165, 70), new THREE.MeshStandardMaterial({ map: plazaTex.clone(), roughness: 1 })); plaza.material.map.repeat.set(12, 5); plaza.material.map.needsUpdate = true; regGround(plaza.material, snowTex);
   plaza.rotation.x = -Math.PI / 2; plaza.position.set(865, .02, 0); plaza.receiveShadow = true; P.add(plaza);
@@ -2082,7 +2094,7 @@ function buildFunPark() {
     const pts = []; for (let k = 0; k <= 40; k++) { const a = k / 40 * Math.PI * 4; pts.push(new V3(tx + Math.cos(a) * 6, H - k / 40 * 10, tz + Math.sin(a) * 6)); } pts.push(new V3(tx - 2, 2.4, tz + 12), new V3(tx - 3, .9, tz + 22));
     const rd = makeRide('slide', pts, { closed: false, v0: 6, seat: .1, fun: 15, hello: 'Wasserrutsche! Juhuuu!', bye: 'Platsch, im Pool gelandet!', exit: new V3(tx + 6, 0, tz + 30),
       speed: (u, p, v, dt) => clamp(v + 6 * dt, 6, 16), events: [{ u: .985, fn: () => { sfx('splash'); splash(new V3(tx - 3, .6, tz + 23)); } }] });
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(rd.curve, 200, 1.1, 14, false), new THREE.MeshPhysicalMaterial({ color: '#ffb347', roughness: .2, clearcoat: 1, side: THREE.DoubleSide, transparent: true, opacity: .9 })); tube.geometry.translate(0, .9, 0); P.add(tube);
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(rd.curve, 200, 1.1, 14, false), physMat({ color: '#ffb347', roughness: .2, clearcoat: 1, side: THREE.DoubleSide, transparent: true, opacity: .9 })); tube.geometry.translate(0, .9, 0); P.add(tube);
     supports(rd.curve, 5, steel, P, 2); const pool = new THREE.Mesh(new THREE.PlaneGeometry(14, 12), waterM); pool.rotation.x = -Math.PI / 2; pool.position.set(tx - 3, .3, tz + 25); P.add(pool); box(15, .35, 13, mat('#e8eef2'), tx - 3, .1, tz + 25, P);
     rd.cart = new THREE.Group(); rd.cart.visible = false; scene.add(rd.cart);
     signBoard('WASSERRUTSCHE', 'Gratis', tx - 4, 3, tz - 2.2, 0, P, '#073b4c', '#ffb347');
@@ -2243,7 +2255,7 @@ function makeCharacter(shirt, rng = Math.random, gender, suit) {
 function makeProcCharacter(shirt, rng = Math.random, gender) {
   const P = a => a[Math.floor(rng() * a.length)];
   const r0 = rng(), female = gender ? gender === 'f' : r0 < .5, skinCol = P(SKIN), hairCol = P(HAIR), shirtCol = shirt || P(['#e8e8e8', '#b23a48', '#3a6ea5', '#f2c14e', '#2a9d8f', '#ffffff', '#333', '#7b5cff', '#ff7a45', '#3d6b4a']);
-  const skin = new THREE.MeshPhysicalMaterial({ color: skinCol, roughness: .55, sheen: .4, sheenColor: '#ffb8a0', sheenRoughness: .6 });
+  const skin = physMat({ color: skinCol, roughness: .55, sheen: .4, sheenColor: '#ffb8a0', sheenRoughness: .6 });
   const cloth = new THREE.MeshStandardMaterial({ color: '#ffffff', map: shirtTex(shirtCol, Math.floor(rng() * 4), P(['#ffffff', '#111111', '#ffd166', '#ff3d8b'])), roughness: .85 });
   const pants = new THREE.MeshStandardMaterial({ color: P(PANTS), roughness: .9 }), hair = new THREE.MeshStandardMaterial({ color: hairCol, roughness: .55, metalness: .05 }), shoe = mat(P(['#1a1a1a', '#f2f2f2', '#7a3b1f', '#c62828']), { roughness: .6 });
   const face = new THREE.MeshStandardMaterial({ map: faceTex({ eye: P(['#5b3a1e', '#3a6ea5', '#2e7d32', '#6b4a2b', '#4a4a4a']), hair: hairCol, lip: female ? P(['#c0505a', '#a8444c', '#d0707a']) : '#a8685e', female, lashes: female, smile: rng() < .6, beard: !female && rng() < .3, blush: female && rng() < .6 }), transparent: true, roughness: .6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -2330,11 +2342,11 @@ const _pq1 = new THREE.Quaternion(), _pq2 = new THREE.Quaternion(), _pe = new TH
 function boneRot(b, e, w) { if (!b || !e) return; _pq1.setFromEuler(_pe.set(e[0], e[1], e[2])); _pq2.copy(_pid).slerp(_pq1, w); b.quaternion.multiply(_pq2); }
 const HOLD_ITEMS = ['champ', 'sekt', 'whisky', 'cocktail', 'beer', 'cola', 'burger', 'doener', 'fork', 'cig', 'vape', 'cup', 'chips'];
 function holdItem(kind) { // small props for the right hand
-  const g = new THREE.Group(); const glass = new THREE.MeshPhysicalMaterial({ color: '#ffffff', transmission: .9, roughness: .05, thickness: .02, transparent: true, opacity: .45 });
+  const g = new THREE.Group(); const glass = physMat({ color: '#ffffff', transmission: .9, roughness: .05, thickness: .02, transparent: true, opacity: .45 });
   const liq = c => new THREE.MeshStandardMaterial({ color: c, roughness: .2, emissive: c, emissiveIntensity: .15 });
   const add = (geo, m, y = 0) => { const o = new THREE.Mesh(geo, m); o.position.y = y; g.add(o); return o; };
   if (kind === 'champ' || kind === 'sekt') { add(new THREE.CylinderGeometry(.028, .012, .09, 12), glass, .1); add(new THREE.CylinderGeometry(.024, .011, .06, 12), liq('#f2d77a'), .09); add(new THREE.CylinderGeometry(.003, .003, .08, 6), glass, .02); add(new THREE.CylinderGeometry(.025, .025, .004, 12), glass, -.02); }
-  else if (kind === 'whisky') { add(new THREE.CylinderGeometry(.034, .03, .08, 14), glass, .04); add(new THREE.CylinderGeometry(.03, .028, .035, 14), liq('#b5651d'), .02); add(new THREE.BoxGeometry(.025, .025, .025), new THREE.MeshPhysicalMaterial({ color: '#e8f6ff', transmission: .8, roughness: .1 }), .045); }
+  else if (kind === 'whisky') { add(new THREE.CylinderGeometry(.034, .03, .08, 14), glass, .04); add(new THREE.CylinderGeometry(.03, .028, .035, 14), liq('#b5651d'), .02); add(new THREE.BoxGeometry(.025, .025, .025), physMat({ color: '#e8f6ff', transmission: .8, roughness: .1 }), .045); }
   else if (kind === 'cocktail') { add(new THREE.ConeGeometry(.05, .06, 14, 1, true), glass, .11).rotation.x = Math.PI; add(new THREE.ConeGeometry(.044, .05, 14), liq('#ff4f9a'), .105).rotation.x = Math.PI; add(new THREE.CylinderGeometry(.003, .003, .07, 6), glass, .045); add(new THREE.SphereGeometry(.008, 8, 6), liq('#d4ff3a'), .14); }
   else if (kind === 'beer' || kind === 'cola') { add(new THREE.CylinderGeometry(.033, .03, .13, 14), kind === 'cola' ? new THREE.MeshStandardMaterial({ color: '#c8102e', metalness: .7, roughness: .3 }) : glass, .06); if (kind === 'beer') add(new THREE.CylinderGeometry(.029, .027, .11, 14), liq('#e5a823'), .055); }
   else if (kind === 'burger') { add(new THREE.CylinderGeometry(.05, .05, .025, 16), liq('#d99a4e'), .02); add(new THREE.CylinderGeometry(.052, .052, .02, 16), liq('#5a2d14'), .042); add(new THREE.SphereGeometry(.05, 16, 8, 0, 7, 0, 1.6), liq('#d99a4e'), .052).scale.y = .6; }
@@ -2434,11 +2446,11 @@ function suitMat(base, line, kind, velvet) {
   if (kind === 'neon') { o.emissive = '#ffffff'; o.emissiveMap = t; o.emissiveIntensity = .9; }
   if (velvet) { o.sheen = 1; o.sheenColor = new THREE.Color(line); o.sheenRoughness = .4; }
   if (kind === 'snow') { o.clearcoat = .6; o.emissive = '#3a6f9a'; o.emissiveIntensity = .15; }
-  return new THREE.MeshPhysicalMaterial(o);
+  return physMat(o);
 }
 let scarfMat = null;
 function makeScarf() {
-  scarfMat ||= new THREE.MeshPhysicalMaterial({ roughness: .95, sheen: 1, sheenColor: new THREE.Color('#ffe6b0'), sheenRoughness: .6, map: canvasTex(128, 256, (g, w, h) => {
+  scarfMat ||= physMat({ roughness: .95, sheen: 1, sheenColor: new THREE.Color('#ffe6b0'), sheenRoughness: .6, map: canvasTex(128, 256, (g, w, h) => {
     const cols = ['#b3121b', '#e0b23c', '#f4efe6', '#b3121b', '#0d1a45'];
     for (let y = 0; y < h; y += 8) { g.fillStyle = cols[Math.floor(y / 32) % cols.length]; g.fillRect(0, y, w, 8); }
     g.fillStyle = 'rgba(0,0,0,.12)'; for (let y = 0; y < h; y += 4) for (let x = (y / 4 % 2) * 4; x < w; x += 8) g.fillRect(x, y, 3, 3);
@@ -2466,7 +2478,7 @@ const SKINS = {
   astronaut: { cloth: M2('#f2f2f2'), pants: M2('#e8e8e8'), shoe: M2('#9aa0a6'), hair: M2('#cfd8e3', { metalness: .6, roughness: .2 }) },
 };
 const SKIN_NAMES = { chef_goldblau: '👑 Chefanzug Gold-Blau', chef_goldrot: '👑 Chefanzug Gold-Rot', chef_neongold: '👑 Chefanzug Neon-Gold', chef_eis: '👑 Chefanzug Winter-Eis-Wonderland', normal: 'Normal', gold: 'Gold', neon: 'Neon', polizei: 'Polizei', anzug: 'Anzug', sportler: 'Sportler', astronaut: 'Astronaut' };
-const ICE = new THREE.MeshPhysicalMaterial({ color: '#bfe9ff', roughness: .08, metalness: .1, clearcoat: 1, emissive: '#3a7fb0', emissiveIntensity: .35, transparent: true, opacity: .9 });
+const ICE = physMat({ color: '#bfe9ff', roughness: .08, metalness: .1, clearcoat: 1, emissive: '#3a7fb0', emissiveIntensity: .35, transparent: true, opacity: .9 });
 function setCarIce(c, on) {
   if (!!c.iced === on) return; c.iced = on;
   c.g.traverse(o => { if (!o.isMesh) return; if (on) { o.userData.base = o.material; o.material = ICE; } else if (o.userData.base) o.material = o.userData.base; });
@@ -2478,7 +2490,7 @@ const cars = [];
 function makePickup(color) { // huge lifted pickup with a chrome bull bar
   const g = new THREE.Group();
   const paint = new THREE.MeshPhysicalMaterial({ color, metalness: .6, roughness: .28, clearcoat: 1, clearcoatRoughness: .05 }); paint.userData.paint = true;
-  const glass = new THREE.MeshPhysicalMaterial({ color: '#0b1218', metalness: .3, roughness: .04, clearcoat: 1 }); glass.userData.glass = true;
+  const glass = physMat({ color: '#0b1218', metalness: .3, roughness: .04, clearcoat: 1 }); glass.userData.glass = true;
   const dark = mat('#131313', { roughness: .7 }), chrome = mat('#e4e8ec', { metalness: 1, roughness: .12 });
   box(2.2, .35, 5.8, dark, 0, .95, 0, g);                       // frame
   const body = box(2.4, .9, 6.0, paint, 0, 1.55, 0, g); body.name = 'body';
@@ -2545,7 +2557,7 @@ const hasAcc = a => net.admin || owned.includes('acc_' + a);
 const accStr = () => [...myAcc].filter(hasAcc).join('');
 function makeAcc(a) {
   const g = new THREE.Group();
-  if (a === 'g') { const fr = mat('#0a0a0a', { roughness: .3, metalness: .4 }), lens = new THREE.MeshPhysicalMaterial({ color: '#141414', metalness: .6, roughness: .05, clearcoat: 1, iridescence: .6 });
+  if (a === 'g') { const fr = mat('#0a0a0a', { roughness: .3, metalness: .4 }), lens = physMat({ color: '#141414', metalness: .6, roughness: .05, clearcoat: 1, iridescence: .6 });
     for (const sx of [-1, 1]) { const l = new THREE.Mesh(new THREE.CircleGeometry(.028, 18), lens); l.position.set(sx * .033, 0, 0); l.scale.set(1.2, 1, 1); g.add(l); const rim = new THREE.Mesh(new THREE.TorusGeometry(.03, .004, 6, 20), fr); rim.position.copy(l.position); rim.scale.set(1.15, 1, 1); g.add(rim); const arm = box(.004, .006, .1, fr, sx * .072, .004, -.05, g); }
     box(.022, .005, .005, fr, 0, .008, 0, g); g.position.set(0, .085, .098); }
   if (a === 'c') { const cm = mat('#c1121f', { roughness: .85 }); const top = new THREE.Mesh(new THREE.SphereGeometry(.105, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), cm); top.scale.set(1, .8, 1.08); g.add(top); const peak = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .008, 18, 1, false, -Math.PI / 2, Math.PI), cm); peak.scale.set(1, 1, 1.25); peak.position.set(0, .002, .07); g.add(peak); const logo = box(.04, .025, .004, mat('#ffffff'), 0, .05, .1, g); logo.rotation.x = -.5; g.position.set(0, .135, .005); }
@@ -2581,8 +2593,8 @@ function payAny(p) { if (net.admin) { toast('👑 Chef: geht aufs Haus.', '#ffd2
 function makeKart(color) {
   const g = new THREE.Group();
   const paint = new THREE.MeshPhysicalMaterial({ color, metalness: .6, roughness: .25, clearcoat: 1, clearcoatRoughness: .03 }); paint.userData.paint = true;
-  const carbon = new THREE.MeshPhysicalMaterial({ map: canvasTex(64, 64, (c, w, h) => { for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) { c.fillStyle = ((x + y) / 4) % 2 ? '#1a1a1c' : '#0c0c0e'; c.fillRect(x, y, 4, 4); } }, [8, 8]), roughness: .3, clearcoat: 1 });
-  const glass = new THREE.MeshPhysicalMaterial({ color: '#0a0e12', metalness: .3, roughness: .03, clearcoat: 1, transparent: true, opacity: .85 }); glass.userData.glass = true;
+  const carbon = physMat({ map: canvasTex(64, 64, (c, w, h) => { for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) { c.fillStyle = ((x + y) / 4) % 2 ? '#1a1a1c' : '#0c0c0e'; c.fillRect(x, y, 4, 4); } }, [8, 8]), roughness: .3, clearcoat: 1 });
+  const glass = physMat({ color: '#0a0e12', metalness: .3, roughness: .03, clearcoat: 1, transparent: true, opacity: .85 }); glass.userData.glass = true;
   const ext = (shape, depth, m, bevel = .05, y = 0) => { const geo = new THREE.ExtrudeGeometry(shape, { depth: depth - 2 * bevel, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 12 }); geo.translate(0, y, -(depth - 2 * bevel) / 2); geo.rotateY(-Math.PI / 2); const me = new THREE.Mesh(geo, m); me.castShadow = me.receiveShadow = true; g.add(me); return me; };
   // low wedge body: lower tub (full width) + narrower upper shell = sculpted shoulders, sharp nose, long rear deck
   const b = new THREE.Shape(); b.moveTo(2.4, .3); b.lineTo(2.46, .44); b.lineTo(1.2, .56); b.lineTo(-2.0, .64); b.lineTo(-2.3, .6); b.lineTo(-2.32, .42); b.lineTo(-2.2, .28);
@@ -2692,7 +2704,7 @@ const dealerFx = { turn: null, cars: [] };
 function p9Rooms() {
   const neonM = c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 2.2 });
   // ---- IRON STYLE
-  { const r = room('cloth', 19, 26, 18, 5.5, new THREE.MeshPhysicalMaterial({ map: woodTex('#c8a77e', [8, 6]), roughness: .35, clearcoat: .4 }), new THREE.MeshStandardMaterial({ color: '#efe9e0', side: THREE.BackSide, roughness: .9 }), [[0, 5, 0, '#fff4e4', 38], [-8, 4.8, -4, '#fff', 20], [8, 4.8, -4, '#ffe6c4', 20]]);
+  { const r = room('cloth', 19, 26, 18, 5.5, physMat({ map: woodTex('#c8a77e', [8, 6]), roughness: .35, clearcoat: .4 }), new THREE.MeshStandardMaterial({ color: '#efe9e0', side: THREE.BackSide, roughness: .9 }), [[0, 5, 0, '#fff4e4', 38], [-8, 4.8, -4, '#fff', 20], [8, 4.8, -4, '#ffe6c4', 20]]);
     r.soft = .3; const rail = mat('#1b1b1b', { metalness: .8, roughness: .3 });
     const sg = new THREE.Mesh(new THREE.PlaneGeometry(8, 1.6), new THREE.MeshBasicMaterial({ map: signTex('IRON STYLE', 'Fashion · Neon City', '#111111', '#f4efe6'), toneMapped: false })); sg.position.set(0, 4.3, -8.9); r.g.add(sg);
     // clothes racks with colourful shirts
@@ -2714,12 +2726,12 @@ function p9Rooms() {
     interacts.push({ loc: 'cloth', pos: at(r, 11.5, 5.2), r: 2.2, label: 'Umkleide: Outfit wechseln', fn: clothMenu });
   }
   // ---- IRON MOTORS showroom
-  { const r = room('autohaus', 20, 44, 28, 9, new THREE.MeshPhysicalMaterial({ map: tileTex('#d9dce1', '#c4c8ce', [11, 7]), roughness: .14, clearcoat: .8 }), new THREE.MeshStandardMaterial({ color: '#c9ced5', side: THREE.BackSide, roughness: .9 }), [[0, 8, -4, '#ffffff', 55], [-13, 7, 2, '#fff4e0', 30], [13, 7, 2, '#fff4e0', 30]]);
+  { const r = room('autohaus', 20, 44, 28, 9, physMat({ map: tileTex('#d9dce1', '#c4c8ce', [11, 7]), roughness: .14, clearcoat: .8 }), new THREE.MeshStandardMaterial({ color: '#c9ced5', side: THREE.BackSide, roughness: .9 }), [[0, 8, -4, '#ffffff', 55], [-13, 7, 2, '#fff4e0', 30], [13, 7, 2, '#fff4e0', 30]]);
     r.soft = .26;
     const win = new THREE.Mesh(new THREE.PlaneGeometry(40, 5.5), new THREE.MeshBasicMaterial({ map: canvasTex(512, 128, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#9fd3ff'); gr.addColorStop(.7, '#e8f3ff'); gr.addColorStop(1, '#bfc6cc'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(40,50,60,.5)'; for (let x = 0; x < w; x += 64) g.fillRect(x, 0, 3, h); }), toneMapped: false })); win.position.set(0, 4, 13.9); win.rotation.y = Math.PI; r.g.add(win);
     const sg = new THREE.Mesh(new THREE.PlaneGeometry(12, 2.4), new THREE.MeshBasicMaterial({ map: signTex('IRON MOTORS', 'Dream Cars · Neon City', '#0f1115', '#ff6a00', true), toneMapped: false })); sg.position.set(0, 6.6, -13.9); r.g.add(sg);
     // turntable with the star car
-    const tt = new THREE.Group(); tt.position.set(0, 0, -4); r.g.add(tt); cyl(5, 5, .25, new THREE.MeshPhysicalMaterial({ color: '#1a1c20', metalness: .7, roughness: .15, clearcoat: 1 }), 0, .125, 0, tt, 48); const ring = new THREE.Mesh(new THREE.TorusGeometry(5.02, .05, 8, 64), neonM('#ff6a00')); ring.rotation.x = Math.PI / 2; ring.position.y = .2; tt.add(ring);
+    const tt = new THREE.Group(); tt.position.set(0, 0, -4); r.g.add(tt); cyl(5, 5, .25, physMat({ color: '#1a1c20', metalness: .7, roughness: .15, clearcoat: 1 }), 0, .125, 0, tt, 48); const ring = new THREE.Mesh(new THREE.TorusGeometry(5.02, .05, 8, 64), neonM('#ff6a00')); ring.rotation.x = Math.PI / 2; ring.position.y = .2; tt.add(ring);
     const star = makeKart('#ff6a00'); star.position.y = .25; tt.add(star); dealerFx.turn = tt; addBoxC('autohaus', r.base.x, r.base.z - 4, 3.6, 3.6);
     for (const [x, z, k, col, yaw] of [[-14, -6, 'sports', '#1e3a8a', .7], [14, -6, 'sedan', '#eceae4', -.7], [-14, 5, 'kart', '#c9a227', .9], [14, 5, 'sports', '#b3121b', -.9]]) {
       box(6.5, .15, 8, mat('#2a2d33', { roughness: .3, metalness: .4 }), x, .075, z, r.g); const m = buildCarModel(k, col); m.position.set(x, .15, z); m.rotation.y = yaw; r.g.add(m); addBoxC('autohaus', r.base.x + x, r.base.z + z, 2.6, 2.6);
@@ -2792,7 +2804,7 @@ function tvAt(r, x, z, yaw, w = 2.4) {
   interacts.push({ loc: r.id, pos: at(r, x + Math.sin(yaw) * 2.2, z + Math.cos(yaw) * 2.2), r: 1.8, label: 'Fernsehen (NEON TV)', fn: () => (typeof watchTV === 'function' ? watchTV() : news()) });
 }
 function kitchenAt(r, x, z, yaw, w = 4) {
-  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = yaw; r.g.add(g); const front = mat('#f2f0ec', { roughness: .4 }), top = new THREE.MeshPhysicalMaterial({ color: '#2a2a2e', roughness: .2, clearcoat: .8 });
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = yaw; r.g.add(g); const front = mat('#f2f0ec', { roughness: .4 }), top = physMat({ color: '#2a2a2e', roughness: .2, clearcoat: .8 });
   box(w, .9, .65, front, 0, .45, 0, g); box(w + .05, .05, .7, top, 0, .92, 0, g); box(w, .7, .4, front, 0, 2.1, -.12, g); box(.9, 2, .7, mat('#cfd3d8', { metalness: .7, roughness: .25 }), w / 2 + .5, 1, 0, g);
   cyl(.18, .18, .03, mat('#888', { metalness: 1, roughness: .2 }), -w / 4, .95, 0, g, 16); for (const s of [-1, 1]) cyl(.12, .12, .02, mat('#111'), w / 4 + s * .2, .95, 0, g, 16);
   const wp = at(r, x, z); addBoxC(r.id, wp.x, wp.z, Math.abs(Math.cos(yaw)) * (w / 2 + 1) + Math.abs(Math.sin(yaw)) * .4, Math.abs(Math.sin(yaw)) * (w / 2 + 1) + Math.abs(Math.cos(yaw)) * .4);
@@ -2802,12 +2814,12 @@ function plantAt(r, x, z, s = 1) { cyl(.22 * s, .17 * s, .45 * s, mat('#e9e4da',
 function cityWindow(r, x, y, z, w, h, yaw = 0) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: skylineTex(), toneMapped: false })); m.position.set(x, y, z); m.rotation.y = yaw; r.g.add(m); for (let k = 0; k <= Math.round(w / 2.4); k++) box(.08, h, .08, mat('#1b1b1b', { metalness: .6 }), x + Math.cos(yaw) * (-w / 2 + k * w / Math.round(w / 2.4)), y, z - Math.sin(yaw) * (-w / 2 + k * w / Math.round(w / 2.4)), r.g); }
 function aptRooms() {
   // STUDIO
-  { const r = room('apt1', 21, 14, 10, 3.4, new THREE.MeshPhysicalMaterial({ map: woodTex('#9a7552', [5, 4]), roughness: .4, clearcoat: .3 }), new THREE.MeshStandardMaterial({ color: '#cfc6b8', side: THREE.BackSide, roughness: .95 }), [[0, 3.1, 0, '#fff1d6', 14], [-4, 2.8, -2, '#ffd9a0', 7], [4, 2.8, 2, '#fff', 6]]); r.soft = .22;
+  { const r = room('apt1', 21, 14, 10, 3.4, physMat({ map: woodTex('#9a7552', [5, 4]), roughness: .4, clearcoat: .3 }), new THREE.MeshStandardMaterial({ color: '#cfc6b8', side: THREE.BackSide, roughness: .95 }), [[0, 3.1, 0, '#fff1d6', 14], [-4, 2.8, -2, '#ffd9a0', 7], [4, 2.8, 2, '#fff', 6]]); r.soft = .22;
     cityWindow(r, 0, 1.8, -4.94, 9, 2.2); bedAt(r, -4.6, -2.6, 0, 1.6, '#3d5a80'); sofaAt(r, 2.5, 1.2, Math.PI, 2.4, '#5a5f66'); tvAt(r, 2.5, 4.9, Math.PI, 1.8); kitchenAt(r, 4.4, -4.5, 0, 2.2); plantAt(r, -6.2, 3.8); box(2.2, .05, 1.2, mat('#d8cfc2', { roughness: 1 }), 2.5, .03, 2.8, r.g);
     interacts.push({ loc: 'apt1', pos: at(r, -6, 1), r: 1.6, label: 'Kleiderschrank', fn: clothMenu }); box(.6, 2.2, 1.6, mat('#f2f0ec', { roughness: .5 }), -6.65, 1.1, 1, r.g); }
   // LOFT
   { const brick = canvasTex(512, 256, (g, w, h) => { g.fillStyle = '#5a3326'; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 16) for (let x = (y / 16) % 2 * 24; x < w; x += 48) { g.fillStyle = `hsl(${12 + Math.random() * 8},${40 + Math.random() * 15}%,${30 + Math.random() * 12}%)`; g.fillRect(x + 1, y + 1, 46, 14); } }, [3, 2]);
-    const r = room('apt2', 22, 22, 14, 5.5, new THREE.MeshPhysicalMaterial({ color: '#8d8a86', roughness: .35, clearcoat: .5 }), new THREE.MeshStandardMaterial({ map: brick, side: THREE.BackSide, roughness: .95 }), [[0, 5, 0, '#ffe2b8', 26], [-7, 4.6, -3, '#ffd9a0', 14], [7, 4.6, 3, '#ffe8cc', 14]]); r.soft = .24;
+    const r = room('apt2', 22, 22, 14, 5.5, physMat({ color: '#8d8a86', roughness: .35, clearcoat: .5 }), new THREE.MeshStandardMaterial({ map: brick, side: THREE.BackSide, roughness: .95 }), [[0, 5, 0, '#ffe2b8', 26], [-7, 4.6, -3, '#ffd9a0', 14], [7, 4.6, 3, '#ffe8cc', 14]]); r.soft = .24;
     cityWindow(r, 0, 2.6, -6.94, 18, 4); for (let x = -9; x <= 9; x += 3) { const b2 = box(.25, .35, 14, mat('#2a2a2a', { metalness: .5 }), x, 5.2, 0, r.g); }
     sofaAt(r, -3, 1, Math.PI, 3.6, '#7a4a2a'); sofaAt(r, -6, -1.2, Math.PI / 2, 2.2, '#7a4a2a'); tvAt(r, -3, 6.9, Math.PI, 2.6); box(2.6, .05, 1.8, mat('#c9b48a', { roughness: 1 }), -3, .03, 2.8, r.g); box(1.4, .4, .8, mat('#2a1d14', { roughness: .4 }), -3, .2, 2.8, r.g);
     bedAt(r, 7, -4, 0, 2, '#8a1c2b'); kitchenAt(r, 4, 5.9, Math.PI, 3.6); rb(r, 2.6, .95, 1, mat('#2a2a2e', { roughness: .25 }), 3, .48, 3); for (const sx of [-.8, .8]) { cyl(.2, .2, .05, mat('#111'), 3 + sx, .78, 2.1, r.g, 12); const s = addSeat('apt2', at(r, 3 + sx, 2.05).x, at(r, 3 + sx, 2.05).z, Math.PI, 'stool', 'Barhocker', .1); }
@@ -2815,13 +2827,13 @@ function aptRooms() {
     // record player + neon sign
     const ns = new THREE.Mesh(new THREE.PlaneGeometry(3, .8), new THREE.MeshBasicMaterial({ map: signTex('HOME SWEET HOME', null, '#00000000', '#ff3d8b', true), transparent: true, toneMapped: false })); ns.position.set(-10.9, 3, 2); ns.rotation.y = Math.PI / 2; r.g.add(ns); }
   // PENTHOUSE
-  { const r = room('apt3', 23, 30, 20, 6, new THREE.MeshPhysicalMaterial({ color: '#b9b3aa', roughness: .15, clearcoat: .7 }), new THREE.MeshStandardMaterial({ color: '#a59d92', side: THREE.BackSide, roughness: .9 }), [[0, 5.6, 0, '#fff1d6', 30], [-10, 5, -5, '#ffd9a0', 16], [10, 5, 5, '#c9a0ff', 14]]); r.soft = .2;
+  { const r = room('apt3', 23, 30, 20, 6, physMat({ color: '#b9b3aa', roughness: .15, clearcoat: .7 }), new THREE.MeshStandardMaterial({ color: '#a59d92', side: THREE.BackSide, roughness: .9 }), [[0, 5.6, 0, '#fff1d6', 30], [-10, 5, -5, '#ffd9a0', 16], [10, 5, 5, '#c9a0ff', 14]]); r.soft = .2;
     cityWindow(r, 0, 3, -9.94, 28, 5.4); cityWindow(r, -14.94, 3, -2, 14, 5.4, Math.PI / 2);
-    sofaAt(r, -6, -2, 0, 5, '#efe9df'); sofaAt(r, -9.5, -5.2, Math.PI / 2, 2.6, '#efe9df'); box(3, .35, 1.6, new THREE.MeshPhysicalMaterial({ color: '#111', roughness: .05, clearcoat: 1 }), -6, .18, -4.4, r.g); tvAt(r, -6, 9.9, Math.PI, 3.6);
+    sofaAt(r, -6, -2, 0, 5, '#efe9df'); sofaAt(r, -9.5, -5.2, Math.PI / 2, 2.6, '#efe9df'); box(3, .35, 1.6, physMat({ color: '#111', roughness: .05, clearcoat: 1 }), -6, .18, -4.4, r.g); tvAt(r, -6, 9.9, Math.PI, 3.6);
     // whirlpool on the terrace corner
-    { const wp = at(r, 10, -6); cyl(2, 2, .7, mat('#e9e4da', { roughness: .3 }), 10, .35, -6, r.g, 32); const wat = new THREE.Mesh(new THREE.CircleGeometry(1.8, 32), new THREE.MeshPhysicalMaterial({ color: '#3fc6e0', roughness: .05, transmission: .3, emissive: '#1a8fb0', emissiveIntensity: .5 })); wat.rotation.x = -Math.PI / 2; wat.position.set(10, .66, -6); r.g.add(wat); addBoxC('apt3', wp.x, wp.z, 1.9, 1.9);
+    { const wp = at(r, 10, -6); cyl(2, 2, .7, mat('#e9e4da', { roughness: .3 }), 10, .35, -6, r.g, 32); const wat = new THREE.Mesh(new THREE.CircleGeometry(1.8, 32), physMat({ color: '#3fc6e0', roughness: .05, transmission: .3, emissive: '#1a8fb0', emissiveIntensity: .5 })); wat.rotation.x = -Math.PI / 2; wat.position.set(10, .66, -6); r.g.add(wat); addBoxC('apt3', wp.x, wp.z, 1.9, 1.9);
       for (let k = 0; k < 4; k++) { const a = k / 4 * Math.PI * 2 + .4, sx = 10 + Math.cos(a) * 1.3, sz = -6 + Math.sin(a) * 1.3; const sp = at(r, sx, sz); const s = addSeat('apt3', sp.x, sp.z, Math.atan2(10 - sx, -6 - sz) + Math.PI, 'sit', 'In den Whirlpool', .15); s.exit = at(r, 10 + Math.cos(a) * 2.8, -6 + Math.sin(a) * 2.8); } }
-    bedAt(r, 10, 6, Math.PI, 2.4, '#1d3557'); kitchenAt(r, 2, 9.4, Math.PI, 5); rb(r, 3.4, .95, 1.1, new THREE.MeshPhysicalMaterial({ color: '#f4f1ea', roughness: .15, clearcoat: 1 }), 1.5, .48, 5.5);
+    bedAt(r, 10, 6, Math.PI, 2.4, '#1d3557'); kitchenAt(r, 2, 9.4, Math.PI, 5); rb(r, 3.4, .95, 1.1, physMat({ color: '#f4f1ea', roughness: .15, clearcoat: 1 }), 1.5, .48, 5.5);
     // private bar
     rb(r, 3, 1.1, .8, mat('#1b1712', { roughness: .3 }), -12, .55, 6); box(3.1, .05, .9, mat('#d4a94a', { metalness: 1, roughness: .25 }), -12, 1.12, 6, r.g);
     interacts.push({ loc: 'apt3', pos: at(r, -12, 4.8), r: 1.8, label: 'Private Bar', fn: () => drinkMenu('Private Bar', 'Alles gratis – dein Penthouse.', ['champ', 'whisky', 'mojito', 'sekt', 'cola', 'water'], true) });
@@ -2843,7 +2855,7 @@ function buildSite(shop, i, j) {
   if (done) {
     const si = (i * 7 + j * 3 + 20) % STYLES.length, fac = FACADES[si], h = s.floors * 3.4;
     const body = new THREE.Mesh(boxUV(W, h, D, 3.2, 3.4), [fac, fac, ROOF, ROOF, fac, fac]); body.position.y = 4.2 + h / 2; body.castShadow = body.receiveShadow = true; g.add(body);
-    box(W + .1, 4.2, D + .1, new THREE.MeshPhysicalMaterial({ color: '#1b2a3a', roughness: .08, metalness: .5, clearcoat: 1, emissive: '#0d1a26' }), 0, 2.1, 0, g); box(W + .5, .4, D + .5, mat('#e8e2d6'), 0, 4.3, 0, g);
+    box(W + .1, 4.2, D + .1, physMat({ color: '#1b2a3a', roughness: .08, metalness: .5, clearcoat: 1, emissive: '#0d1a26' }), 0, 2.1, 0, g); box(W + .5, .4, D + .5, mat('#e8e2d6'), 0, 4.3, 0, g);
     box(3.2, 3.6, .2, mat('#c9a227', { metalness: .8, roughness: .3 }), 0, 1.8, fz + .06, g);
     const sm = new THREE.MeshStandardMaterial({ map: signTex('ZU VERKAUFEN', `${s.flats} Wohnungen · ab ${fmt(APTS.apt1[1])}`, '#c1121f', '#ffffff'), emissive: '#ffffff', emissiveIntensity: .5 }); sm.emissiveMap = sm.map; const sg = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.25), sm); sg.position.set(0, 6.2, fz + .3); g.add(sg);
     const nm = new THREE.Mesh(new THREE.PlaneGeometry(10, 1.4), new THREE.MeshBasicMaterial({ map: signTex(shop.name.replace('NEUBAU ', ''), 'Neubau · bezugsfertig', '#2b2f36', '#f1d18a'), toneMapped: false })); nm.position.set(0, 3.6 + .9, fz + .35); nm.scale.setScalar(.6); g.add(nm);
@@ -2938,7 +2950,7 @@ function buildWald() {
       for (let b2 = 0; b2 < 4; b2++) { const a = b2 / 4 * Math.PI * 2 + rng(); o.position.set(x + Math.cos(a) * .2, .55, z + Math.sin(a) * .2); o.rotation.set(Math.sin(a) * .5, 0, -Math.cos(a) * .5); o.scale.setScalar(hide ? 0 : .7 + rng() * .8); o.updateMatrix(); fern.setMatrixAt(k * 4 + b2, o.matrix); fern.setColorAt(k * 4 + b2, c.set(col).multiplyScalar(.28 + rng() * .25)); } }
     fern.userData.dyn = true; g.add(fern); }
   // glowing pond with waterfall from a floating rock
-  { const px = 880, pz = -300; const pond = new THREE.Mesh(new THREE.CircleGeometry(16, 40), new THREE.MeshPhysicalMaterial({ color: '#06232c', emissive: '#0f8fb0', emissiveIntensity: .3, roughness: .05, clearcoat: 1, transparent: true, opacity: .92 })); pond.rotation.x = -Math.PI / 2; pond.position.set(px, .05, pz); g.add(pond); waldFx.pond = pond;
+  { const px = 880, pz = -300; const pond = new THREE.Mesh(new THREE.CircleGeometry(16, 40), physMat({ color: '#06232c', emissive: '#0f8fb0', emissiveIntensity: .3, roughness: .05, clearcoat: 1, transparent: true, opacity: .92 })); pond.rotation.x = -Math.PI / 2; pond.position.set(px, .05, pz); g.add(pond); waldFx.pond = pond;
     for (let k = 0; k < 22; k++) { const a = k / 22 * Math.PI * 2; const st = new THREE.Mesh(new THREE.DodecahedronGeometry(1 + rng() * 1.2, 0), mat('#3a4a44', { roughness: .9 })); st.position.set(px + Math.cos(a) * 16.5, .3, pz + Math.sin(a) * 16.5); st.scale.y = .6; g.add(st); }
     const fallM = new THREE.MeshBasicMaterial({ map: canvasTex(64, 256, (c, w, h) => { for (let y = 0; y < h; y++) { c.fillStyle = `rgba(160,240,255,${.25 + .55 * Math.random()})`; c.fillRect(0, y, w, 1); } }, [1, 2]), transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
     const falls = new THREE.Mesh(new THREE.PlaneGeometry(5, 26), fallM); falls.position.set(px + 4, 13, pz - 6); falls.userData.dyn = true; scene.add(falls); waldFx.falls = falls; }
@@ -3041,11 +3053,11 @@ function tvRooms() {
     const roof = d.pos.clone().addScaledVector(d.n, -9); const mast = new THREE.Mesh(new THREE.CylinderGeometry(.25, .5, 22, 8), mat('#c9ced5', { metalness: .8 })); mast.position.set(roof.x, 16 + 11, roof.z); scene.add(mast); const tip = new THREE.Mesh(new THREE.SphereGeometry(.5, 10, 8), new THREE.MeshStandardMaterial({ color: '#ff2020', emissive: '#ff2020', emissiveIntensity: 3 })); tip.position.set(roof.x, 38.2, roof.z); scene.add(tip); tvst.tip = tip;
     for (const s of [-1, 1]) { const dish = new THREE.Mesh(new THREE.SphereGeometry(2, 16, 8, 0, Math.PI * 2, 0, 1.1), mat('#e9ecef', { roughness: .4, metalness: .3 })); dish.material.side = THREE.DoubleSide; dish.position.set(roof.x + s * 8 * d.n.z, 17.5, roof.z - s * 8 * d.n.x); dish.rotation.x = -.9; dish.rotation.y = s; scene.add(dish); } } }
   // studio interior
-  const r = room('tvst', 24, 30, 20, 7, new THREE.MeshPhysicalMaterial({ color: '#16181d', roughness: .3, clearcoat: .6 }), new THREE.MeshStandardMaterial({ color: '#2e3850', side: THREE.BackSide, roughness: .9 }), [[0, 6.5, -4, '#ffffff', 80], [-9, 6, 2, '#9fd3ff', 40], [9, 6, 2, '#ff9ecb', 40]]); r.soft = .5;
+  const r = room('tvst', 24, 30, 20, 7, physMat({ color: '#16181d', roughness: .3, clearcoat: .6 }), new THREE.MeshStandardMaterial({ color: '#2e3850', side: THREE.BackSide, roughness: .9 }), [[0, 6.5, -4, '#ffffff', 80], [-9, 6, 2, '#9fd3ff', 40], [9, 6, 2, '#ff9ecb', 40]]); r.soft = .5;
   const cv = document.createElement('canvas'); cv.width = 768; cv.height = 432; tvst.roomG = cv.getContext('2d'); tvst.roomTex = new THREE.CanvasTexture(cv); tvst.roomTex.colorSpace = THREE.SRGBColorSpace;
   const back = new THREE.Mesh(new THREE.PlaneGeometry(16, 9), new THREE.MeshBasicMaterial({ map: tvst.roomTex, toneMapped: false })); back.position.set(0, 4.2, -9.9); r.g.add(back);
   // news desk + anchors
-  const desk = new THREE.Group(); desk.position.set(0, 0, -5); r.g.add(desk); const dm = new THREE.MeshPhysicalMaterial({ color: '#0b0f1a', roughness: .15, clearcoat: 1 }); box(7, 1.05, 1.3, dm, 0, .52, 0, desk); box(7.1, .06, 1.5, new THREE.MeshStandardMaterial({ color: '#ff3d8b', emissive: '#ff3d8b', emissiveIntensity: 1.5 }), 0, 1.08, 0, desk); box(6.8, .3, .05, new THREE.MeshBasicMaterial({ map: signTex('NEON TV NEWS', null, '#0b0f1a', '#ff3d8b', true), toneMapped: false }), 0, .55, .68, desk);
+  const desk = new THREE.Group(); desk.position.set(0, 0, -5); r.g.add(desk); const dm = physMat({ color: '#0b0f1a', roughness: .15, clearcoat: 1 }); box(7, 1.05, 1.3, dm, 0, .52, 0, desk); box(7.1, .06, 1.5, new THREE.MeshStandardMaterial({ color: '#ff3d8b', emissive: '#ff3d8b', emissiveIntensity: 1.5 }), 0, 1.08, 0, desk); box(6.8, .3, .05, new THREE.MeshBasicMaterial({ map: signTex('NEON TV NEWS', null, '#0b0f1a', '#ff3d8b', true), toneMapped: false }), 0, .55, .68, desk);
   addBoxC('tvst', r.base.x, r.base.z - 5, 3.6, .8); npcAt(r, -1.5, -6.1, 0, 'idle', '#1d3557'); npcAt(r, 1.5, -6.1, 0, 'idle', '#7a1020');
   // studio cameras, light rigs, green screen weather corner
   for (const [x, z, yaw] of [[-5, 3, .5], [0, 4, 0], [5, 3, -.5]]) { const cg = new THREE.Group(); cg.position.set(x, 0, z); cg.rotation.y = Math.PI + yaw; r.g.add(cg); for (let k = 0; k < 3; k++) { const l = cyl(.04, .04, 1.6, mat('#222'), Math.cos(k * 2.1) * .35, .75, Math.sin(k * 2.1) * .35, cg, 6); l.rotation.z = Math.cos(k * 2.1) * .25; l.rotation.x = -Math.sin(k * 2.1) * .25; } box(.5, .45, .9, mat('#1b1b1b', { roughness: .4 }), 0, 1.75, 0, cg); const lens = cyl(.15, .18, .3, mat('#0a0a0a', { metalness: .6, roughness: .2 }), 0, 1.75, .6, cg, 14); lens.rotation.x = Math.PI / 2; box(.12, .1, .05, new THREE.MeshStandardMaterial({ color: '#f00', emissive: '#f00', emissiveIntensity: 3 }), .15, 2.05, .3, cg); const wp = at(r, x, z); addBoxC('tvst', wp.x, wp.z, .5, .5); }
@@ -3605,7 +3617,7 @@ function flyCarStep(c, dt, input, gy) { // vertical motion of the sky car; retur
 }
 // hoverboard: B toggles, fast, floats over ground and water
 const board = { mesh: null, on: false };
-function boardMesh() { const g = new THREE.Group(); const deck = new THREE.Mesh(new THREE.CapsuleGeometry(.28, 1.1, 4, 12), new THREE.MeshPhysicalMaterial({ color: '#1a1030', metalness: .5, roughness: .25, clearcoat: 1 })); deck.rotation.x = Math.PI / 2; deck.scale.set(1, 1, .18); g.add(deck);
+function boardMesh() { const g = new THREE.Group(); const deck = new THREE.Mesh(new THREE.CapsuleGeometry(.28, 1.1, 4, 12), physMat({ color: '#1a1030', metalness: .5, roughness: .25, clearcoat: 1 })); deck.rotation.x = Math.PI / 2; deck.scale.set(1, 1, .18); g.add(deck);
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(.7, 1.7), new THREE.MeshBasicMaterial({ color: '#ff3d8b', transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false })); glow.rotation.x = -Math.PI / 2; glow.position.y = -.08; g.add(glow); g.userData.glow = glow;
   for (const z of [-.45, .45]) { const r = new THREE.Mesh(new THREE.TorusGeometry(.16, .03, 6, 16), new THREE.MeshBasicMaterial({ color: '#19e3ff', toneMapped: false })); r.rotation.x = Math.PI / 2; r.position.set(0, -.06, z); g.add(r); } scene.add(g); g.visible = false; return g; }
 function toggleBoard() {
@@ -3841,7 +3853,7 @@ function updateAtmosphere(dt) {
 }
 const lampBroken = () => false;
 function applyLocation(id) {
-  player.loc = id;
+  player.loc = id; AREA.cache = new WeakMap();
   lightsFor(id !== 'out');
   if (id === 'out') { iLights.forEach(l => l.intensity = 0); music.on = false; scene.fog = outFog; applyOutdoor(); return; }
   const r = rooms[id];
@@ -5053,7 +5065,48 @@ const allChars = new Set();
 let blobTex = null; const blobMat = () => (blobTex ||= canvasTex(64, 64, (g, w, h) => { const gr = g.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(.6, 'rgba(0,0,0,.3)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }), BLOB_M ||= new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2 }));
 let BLOB_M = null; const BLOB_G = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 function addBlob(parent, w, d, y = .03) { if (Q.sh) return null; const b = new THREE.Mesh(BLOB_G, blobMat()); b.scale.set(w, 1, d); b.position.y = y; b.renderOrder = 1; parent.add(b); return b; } // classic mobile-style soft blob shadow on low quality
-function regChar(ch) { addBlob(ch.root, 1.1, 1.1); ch.cullKids = [...ch.root.children]; allChars.add(ch); return ch; }
+function regChar(ch) { addBlob(ch.root, 1.1, 1.1); ch.cullKids = [...ch.root.children]; allChars.add(ch); charRoots.add(ch.root); return ch; }
+const charRoots = new WeakSet();
+// areas: inside a shop only that shop is drawn; outside no shop is drawn, and big static island/city pieces past the fog are skipped.
+// Objects are hidden only for the draw call and shown again right after, so game logic never sees a change.
+const AREA = { cache: new WeakMap(), statics: null, far: [], n: 0, hid: [] }; window.__AREA = AREA;
+const _ab = new THREE.Box3(), _av = new V3(), _asp = new THREE.Sphere();
+function areaOf(o) {
+  if (o.userData.area !== undefined) return o.userData.area;
+  let a = AREA.cache.get(o); if (a !== undefined) return a;
+  let lit = false; o.traverse(x => { if (x.isLight) lit = true; });
+  if (lit) a = null; // hiding a group with a light inside would change the light count and recompile every shader
+  else if (_ab.setFromObject(o).isEmpty()) a = null; else { _ab.getCenter(_av); a = _av.z > 1900 ? Math.round((_av.x - 2000) / 120) : -1; }
+  AREA.cache.set(o, a); return a;
+}
+function areaStatics() {
+  AREA.statics = [];
+  for (const g of scene.children) if (['world', 'sea', 'funpark', 'statue', 'ownisl', 'spaisl', 'waldisl', 'stage', 'nci'].includes(g.name)) g.traverse(o => {
+    if (!o.isMesh || o.isSkinnedMesh || o.userData.dyn || o === g) return;
+    if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); _asp.copy(o.boundingSphere); } else { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); _asp.copy(o.geometry.boundingSphere); }
+    _asp.applyMatrix4(o.matrixWorld); AREA.statics.push({ o, c: _asp.center.clone(), r: _asp.radius });
+  });
+}
+function areaHide() {
+  const hid = AREA.hid; hid.length = 0; if (!started || AREA.off) return hid;
+  const r = player.loc !== 'out' && rooms[player.loc], ri = r ? (r.base.z > 1900 ? Math.round((r.base.x - 2000) / 120) : null) : -1;
+  if (ri === null) return hid; // a room that is not in the shop row: draw everything as before
+  for (const o of scene.children) {
+    if (!o.visible || o.isLight || o.isCamera || charRoots.has(o)) continue;
+    let a; const gm = !o.children.length && o.geometry;
+    if (gm) { if (!gm.boundingSphere) gm.computeBoundingSphere(); }
+    if (gm && gm.boundingSphere.radius < 60) a = o.position.z > 1900 ? Math.round((o.position.x - 2000) / 120) : -1; // small loose things (smoke, items, flames) can move between areas
+    else a = areaOf(o);
+    if (a === null || a === ri) continue;
+    o.visible = false; hid.push(o);
+  }
+  if (ri === -1) {
+    if (!AREA.statics) areaStatics();
+    if (AREA.n++ % 10 === 0) { const cam = camera.position, lim = (scene.fog?.far ?? 480) + 15; AREA.far.length = 0; for (const s of AREA.statics) if (s.c.distanceTo(cam) - s.r > lim) AREA.far.push(s.o); }
+    for (const o of AREA.far) if (o.visible) { o.visible = false; hid.push(o); }
+  }
+  return hid;
+}
 const _frus = new THREE.Frustum(), _pm2 = new THREE.Matrix4(), _cs = new THREE.Sphere();
 // figures: hidden when off screen, too far or in another room; far ones (> LOD_FAR m) swap to the one-mesh version;
 // only the nearest SHADOW_N cast real shadows (the rest keep their blob shadow); animation runs only for shown figures, far ones less often
@@ -5174,15 +5227,18 @@ function frame() {
   const fT0 = performance.now(); if (bench.on) benchBegin();
   const raw = clock.getDelta(); let left = Math.min(raw, .1); const dt = left; fpsTick(dt);
   pollPad();
-  if (started) { let n = 0; while (left > 1e-4 && n++ < 3) { const h = Math.min(left, 1 / 30); step(h); left -= h; } }
+  if (started && !AREA.pause) { let n = 0; while (left > 1e-4 && n++ < 4) { const h = Math.min(left, 1 / 30); stepPhysics(h); left -= h; } stepWorld(dt); }
   if (bench.on) benchCam(dt);
   cullChars();
-  const fT1 = performance.now();
+  const hid = areaHide(); const fT1 = performance.now();
   if (composer) { grade.uniforms.uTime.value = performance.now() % 1000; composer.render(); } else renderer.render(scene, camera);
+  for (const o of hid) o.visible = true;
   if (bench.on) benchEnd(raw, fT1 - fT0, performance.now() - fT0);
   requestAnimationFrame(frame);
 }
-function step(dt) {
+// physics (cars, traffic, walking, rides) runs in fixed small steps; everything else once per frame
+function step(dt) { stepPhysics(dt); stepWorld(dt); }
+function stepPhysics(dt) {
   const me = player;
   // player car
   const pc = cars[playerCarIdx];
@@ -5198,6 +5254,9 @@ function step(dt) {
   // player on foot
   if (ride) updateRide(dt); else if (mini) me.ch.play('idle'); else if (me.mode === 'foot') updateFoot(dt);
   else { me.pos.copy(pc.pos); }
+}
+function stepWorld(dt) {
+  const me = player, pc = cars[playerCarIdx];
   if (me.mode !== 'foot' && me.seat) standUp(); if (me.mode !== 'foot' && me.consume) me.consume = null;
   updateConsume(dt); updateOwner(dt); updateSpa(dt); updateFood(dt); updateDealer(dt); updateSites(dt); updatePuffs(dt); puffCheck(me.ch);
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
@@ -5288,7 +5347,7 @@ function benchCam(dt) {
 }
 function benchEnd(dt, upd, js) {
   if (bench.t < 0) return;
-  const i = renderer.info.render; bench.rows.push({ dt, upd, js, calls: i.calls, tris: i.triangles, anim: bench.mixers.size, ph: bench.phase });
+  const i = renderer.info.render; bench.rows.push({ dt, upd, js, calls: i.calls, tris: i.triangles, anim: bench.mixers.size, ph: bench.phase, t: bench.t });
   if (bench.t >= bench.dur) benchReport();
 }
 function benchReport() {
@@ -5297,9 +5356,9 @@ function benchReport() {
   const fps = n / R.reduce((s, r) => s + r.dt, 0), worst = R.map(r => r.dt).sort((a, b) => b - a), k1 = Math.max(1, Math.round(n / 100));
   const low1 = 1 / (worst.slice(0, k1).reduce((s, v) => s + v, 0) / k1);
   const ph = ['Stadt', 'Fahrt', 'Laden'].map(p => { const q = R.filter(r => r.ph === p); return `${p} ${Math.round(q.length / q.reduce((s, r) => s + r.dt, 0) || 0)}`; }).join(' / ');
-  const v = { fps, low1, calls: avg(r => r.calls), callsMax: max(r => r.calls), tris: avg(r => r.tris), trisMax: max(r => r.tris), js: avg(r => r.js), upd: avg(r => r.upd), jsMax: max(r => r.js), anim: avg(r => r.anim), animMax: max(r => r.anim) };
+  const v = { fps, low1, calls: avg(r => r.calls), callsMax: max(r => r.calls), tris: avg(r => r.tris), trisMax: max(r => r.tris), js: avg(r => r.js), upd: avg(r => r.upd), jsMax: max(r => r.js), jsAt: (() => { const r = R.reduce((a, b) => b.js > a.js ? b : a, R[0]); return `${r.ph} ${r.t.toFixed(1)} s`; })(), anim: avg(r => r.anim), animMax: max(r => r.anim) };
   const M = x => (x / 1e6).toFixed(2) + ' M';
-  const line = `BENCH ${Q.name} ${innerWidth}x${innerHeight}@${renderer.getPixelRatio()} | FPS Ø ${v.fps.toFixed(1)} · 1%-Low ${v.low1.toFixed(1)} (${ph}) | Draw Calls Ø ${Math.round(v.calls)} max ${v.callsMax} | Dreiecke Ø ${M(v.tris)} max ${M(v.trisMax)} | JS Ø ${v.js.toFixed(1)} ms (Update ${v.upd.toFixed(1)}) max ${v.jsMax.toFixed(1)} | Figuren animiert Ø ${Math.round(v.anim)} max ${v.animMax} | GPU ${perf.gpu}`;
+  const line = `BENCH ${Q.name} ${innerWidth}x${innerHeight}@${renderer.getPixelRatio()} | FPS Ø ${v.fps.toFixed(1)} · 1%-Low ${v.low1.toFixed(1)} (${ph}) | Draw Calls Ø ${Math.round(v.calls)} max ${v.callsMax} | Dreiecke Ø ${M(v.tris)} max ${M(v.trisMax)} | JS Ø ${v.js.toFixed(1)} ms (Update ${v.upd.toFixed(1)}) max ${v.jsMax.toFixed(1)} bei ${v.jsAt} | Figuren animiert Ø ${Math.round(v.anim)} max ${v.animMax} | GPU ${perf.gpu}`;
   const over = [];
   if (v.callsMax > BUDGET.calls) over.push(`Draw Calls ${v.callsMax} > ${BUDGET.calls}`);
   if (v.trisMax > BUDGET.tris) over.push(`Dreiecke ${M(v.trisMax)} > ${M(BUDGET.tris)}`);
@@ -5356,9 +5415,21 @@ async function boot() {
   player.outsidePos = { pos: shopDoors.bank.pos.clone(), yaw: 0 };
   buildAtmosphere(); setupPost(); applyOutdoor();
   drawMapBg(); updateHUD();
+  if (BENCH_ON) await warmUp(); else setTimeout(warmUp, 200); // the bench measures a warmed-up game; normal players can start right away
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen'; if (BENCH_ON) setTimeout(start, 300);
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
   window.__game = { GEAR, toggleBoard, toggleCarFly, buyCar, waterAt, NCI, renderPhone, codePad, setJail, freeJail, jailTick, isInsult, censor, insultStrike, adminCop, hostCopJail, MY_KEY, wache, cop, startRowdy, traffic, updateCops, kino, kinoNow, kinoMenu, sitDown, seats, FILMS, stage, stageShow, berlinNow, STAGE, talkTo, nearestPed, rpStart, rpStop, get rp() { return rp; }, jobMenu, findInteract, peds, watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+}
+// compile every shader (outside fog, no fog in shops, misty fog) and upload every texture while the start screen shows,
+// so walking into a shop does not freeze for a moment
+async function warmUp() {
+  try {
+    const f0 = scene.fog, t0 = performance.now();
+    for (const f of [outFog, null, new THREE.FogExp2('#000000', .01)]) { scene.fog = f; const w = renderer.compileAsync(scene, camera); scene.fog = f0; await w; } // shaders are picked right away, the fog switch never reaches a drawn frame
+    const seen = new Set(); scene.traverse(o => { for (const m of [].concat(o.material || [])) for (const k of ['map', 'normalMap', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'alphaMap', 'bumpMap']) { const t = m[k]; if (t && !t.isRenderTargetTexture && t.image) seen.add(t); } });
+    const list = [...seen]; for (let k = 0; k < list.length; k += 12) { for (const t of list.slice(k, k + 12)) try { renderer.initTexture(t); } catch (e) { } await new Promise(r => setTimeout(r, 0)); } // a few per pause, so the game keeps running
+    console.info(`warmup ${Math.round(performance.now() - t0)} ms, ${renderer.info.programs.length} shaders, ${seen.size} textures`);
+  } catch (e) { console.warn('warmup', e); }
 }
 function start() {
   if (started || $('play').disabled) return;
