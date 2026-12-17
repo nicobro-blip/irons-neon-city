@@ -2500,7 +2500,7 @@ function makePickup(color) { // huge lifted pickup with a chrome bull bar
 }
 function makeCar(key, color, x, z, heading) {
   const g = new THREE.Group(); scene.add(g);
-  const kind = ['pickup', 'sports', 'kart'].includes(key) ? key : 'sedan'; const m = buildCarModel(kind, color); m.rotation.y = CAR_ROT; g.add(m);
+  const kind = ['pickup', 'sports', 'kart', 'sky'].includes(key) ? key : 'sedan'; const m = buildCarModel(kind, color); m.rotation.y = CAR_ROT; g.add(m);
   const wheels = {}; ['wheel-front-left', 'wheel-front-right', 'wheel-back-left', 'wheel-back-right'].forEach(n => { const w = m.getObjectByName(n); if (w) { w.rotation.order = 'YXZ'; wheels[n] = w; } });
   const c = { g, model: m, wheels, pos: new V3(x, 0, z), vel: new V3(), heading, yawRate: 0, steer: 0, spin: 0, fuel: 40, y: 0, drift: 0, key, color, kind, tune: {} };
   addBlob(g, kind === 'pickup' ? 3.4 : 2.6, kind === 'pickup' ? 7.4 : 5.4, .05); g.position.copy(c.pos); g.rotation.y = heading; cars.push(c); return c;
@@ -2609,9 +2609,9 @@ function makeKart(color) {
   });
   g.userData.kart = true; return g;
 }
-const CAR_SHOP = { sedan: ['Neon Limousine', 5000], sports: ['Sportwagen „Bay Runner“', 15000], kart: ['Iron Kart Sport 3000', 75000] };
+const CAR_SHOP = { sedan: ['Neon Limousine', 5000], sports: ['Sportwagen „Bay Runner“', 15000], kart: ['Iron Kart Sport 3000', 75000], sky: ['Iron Sky 3000 (fliegt!)', 120000] };
 const CAR_COLORS = [['Rennrot', '#b3121b'], ['Neon-Orange', '#ff6a00'], ['Giftgrün', '#3fd13a'], ['Ozeanblau', '#1e3a8a'], ['Mitternacht', '#0d0f14'], ['Perlweiß', '#eceae4'], ['Gold', '#c9a227'], ['Lila Nacht', '#5b2a86'], ['Baby-Pink', '#ff8fc2'], ['Titan-Grau', '#5a6068']];
-function buildCarModel(kind, color) { return kind === 'pickup' ? makePickup(color) : kind === 'kart' ? makeKart(color) : kind === 'sports' ? makeSports(color) : makeSedan(color); }
+function buildCarModel(kind, color) { return kind === 'pickup' ? makePickup(color) : kind === 'kart' ? makeKart(color) : kind === 'sky' ? makeSkyCar(color) : kind === 'sports' ? makeSports(color) : makeSedan(color); }
 function setCarModel(c, kind, color) {
   if (c.model) c.g.remove(c.model); const m = buildCarModel(kind, color); m.rotation.y = CAR_ROT; c.g.add(m); c.model = m; c.kind = kind; c.color = color; c.pickup = kind === 'pickup';
   c.wheels = {}; ['wheel-front-left', 'wheel-front-right', 'wheel-back-left', 'wheel-back-right'].forEach(n => { const w = m.getObjectByName(n); if (w) { w.rotation.order = 'YXZ'; c.wheels[n] = w; } });
@@ -2722,6 +2722,7 @@ function p9Rooms() {
     rb(r, 5, 1.05, 1.2, mat('#0f1115', { roughness: .25 }), 0, .52, 9); box(5.1, .05, 1.3, neonM('#ff6a00'), 0, 1.07, 9, r.g); npcAt(r, 0, 9.9, Math.PI, 'idle', '#1d3557');
     interacts.push({ loc: 'autohaus', pos: at(r, 0, 7.8), r: 2.4, label: 'Beratung: meine Autos & Tuning', fn: () => openMenu('IRON MOTORS – Beratung', 'Deine Autos. Tuning machst du draußen auf der orangen Fläche.', [
       ...Object.keys(CAR_SHOP).filter(k => ownedCars.includes(k) || net.admin).map(k => [`${CAR_SHOP[k][0]} ausparken`, 0, () => buyCar(k, cars[0].kind === k ? cars[0].color : CAR_COLORS[0][1])]),
+      ...(ownedCars.includes('sky') || net.admin ? [] : [['✈️ Iron Sky 3000 kaufen – das fliegende Auto', 0, () => setTimeout(() => carBuyMenu('sky'), 60)]]),
       ['ℹ️ So funktioniert Tuning', 0, () => toast('Fahr mit deinem Auto auf die orange TUNING-Fläche vor dem Autohaus und drück E.', '#ff6a00')]]) });
   }
   // ---- outside: tuning pad + pylon
@@ -3525,7 +3526,7 @@ function nciShopMenu(def) {
   const fx = (t, fun) => () => { stats.fun = Math.min(100, stats.fun + fun); updateHUD(); toast(`${t} · Spaß +${fun}`, '#ff9ecb'); };
   const M = {
     eis: [C('🍦 Softeis Vanille', 2.5, eat('soft', 'Softeis', 'cup', 6, 8)), C('🥭 Mango-Sorbet', 3, eat('sorbet', 'Mango-Sorbet', 'cup', 7, 8)), C('🍓 Erdbeer-Becher XXL', 6, eat('becher', 'Erdbeer-Becher', 'cup', 10, 14)), C('🥤 Milchshake', 4, drink('shake2', 'Milchshake', 'cocktail', 6, 12))],
-    surf: [C('🏄 Surfbrett mieten (1 Std.)', 25, fx('🏄 Ab in die Wellen! Surf-Session am Strand', 18)), C('🕶️ Sonnenbrille „Neon Wave“', 40, fx('🕶️ Sieht gut aus!', 6)), C('🧴 Sonnencreme LSF 50', 6, fx('🧴 Gut geschützt in der Sonne', 2)), C('🩱 Strandtuch Palmen', 15, fx('🌴 Ab an den Strand!', 4))],
+    surf: [hasBoard() ? ['🛹 Hoverboard gehört dir (Taste B)', 0, () => toggleBoard()] : C('🛹 Hoverboard „Neon Glide“', 2500, () => { GEAR.board = true; saveGear(); toast('🛹 Hoverboard gekauft! Draußen Taste B = aufsteigen.', '#ff3d8b'); }), hasShoes() ? ['👟 Jet-Sneaker gehören dir (Taste G)', 0, () => {}] : C('👟 Jet-Sneaker (fliegen!)', 6000, () => { GEAR.shoes = true; saveGear(); toast('👟 Jet-Sneaker gekauft! Taste G = fliegen, Leertaste hoch, Q runter.', '#ff3d8b'); }), C('🏄 Surfbrett mieten (1 Std.)', 25, fx('🏄 Ab in die Wellen! Surf-Session am Strand', 18)), C('🕶️ Sonnenbrille „Neon Wave“', 40, fx('🕶️ Sieht gut aus!', 6)), C('🧴 Sonnencreme LSF 50', 6, fx('🧴 Gut geschützt in der Sonne', 2)), C('🩱 Strandtuch Palmen', 15, fx('🌴 Ab an den Strand!', 4))],
     records: [C('📀 Platte „Neon Nights“', 18, fx('📀 Neue Platte für die Sammlung', 8)), C('📼 Kassette „Sunset Drive“', 9, fx('📼 Retro-Sound!', 6)), C('🎹 Synth ausprobieren', 0, fx('🎹 Du spielst ein paar Akkorde', 5))],
     pizza: [C('🍕 Pizza Margherita', 8, eat('pizza', 'Pizza Margherita', 'burger', 8, 40)), C('🍕 Pizza Iron Spezial', 12, eat('pizza2', 'Pizza Iron Spezial', 'burger', 10, 50)), C('🥗 Insalata', 7, eat('salat', 'Insalata', 'fork', 5, 25)), C('🥤 Cola', 2, drink('cola', 'Cola', 'cola', 4, 10))],
     hotel: [C('🛏️ Zimmer für eine Nacht (Energie voll)', 80, () => { stats.energy = 100; updateHUD(); toast('🛏️ Ausgeschlafen im Iron Palace – Energie voll!', '#ffd23f'); }), C('🥂 Lobby-Bar: Sekt', 6, drink('sekt', 'Sekt „Neon Perle“', 'sekt', 10, 0, .22)), C('🍸 Lobby-Bar: Cocktail', 8, drink('sunrise', 'Cocktail „Iron Sunrise“', 'cocktail', 12, 0, .2)), C('🍹 Virgin Colada', 5, drink('virgin', 'Virgin Colada', 'cocktail', 8, 8))],
@@ -3571,6 +3572,54 @@ function updateNci(dt) {
   if (player.loc === 'out' && inNci(player.pos.x, player.pos.z, 200)) for (const w of nci.walkers) { const a = w.L[w.i], b = w.L[(w.i + 1) % w.L.length], len = a.distanceTo(b) || 1; w.u += dt * 1.3 / len; if (w.u >= 1) { w.u = 0; w.i = (w.i + 1) % w.L.length; continue; } w.n.root.position.lerpVectors(a, b, w.u); w.n.root.rotation.y = Math.atan2(b.x - a.x, b.z - a.z) + CHAR_ROT; }
   if (player.loc === 'nci_club' && nci.club) { const tt = performance.now() / 1000, c = new THREE.Color(); for (let i = 0; i < 36; i++) { const a = i % 6, b = Math.floor(i / 6); nci.club.setColorAt(i, c.set(NCI_NEON[(a + b + Math.floor(tt * 2.07)) % NCI_NEON.length]).multiplyScalar(.18 + beatPulse * .4)); } nci.club.instanceColor.needsUpdate = true; }
 }
+
+// ---------------------------------------------------------------- FLY GEAR: flying car "Iron Sky 3000" (IRON MOTORS), hoverboard (PALMEN SURF), jet sneakers (IRON STYLE)
+const GEAR = (() => { try { const g = JSON.parse(localStorage.getItem('inc-gear') || '{}'); return { board: !!g.board, shoes: !!g.shoes }; } catch (e) { return { board: false, shoes: false }; } })();
+const saveGear = () => { try { localStorage.setItem('inc-gear', JSON.stringify(GEAR)); } catch (e) { } };
+const hasBoard = () => GEAR.board || net.admin, hasShoes = () => GEAR.shoes || net.admin;
+function makeSkyCar(color) {
+  const g = makeKart(color), glow = new THREE.MeshStandardMaterial({ color: '#19e3ff', emissive: '#19e3ff', emissiveIntensity: 2.2 }), dark = mat('#15171c', { metalness: .7, roughness: .3 });
+  for (const [x, z] of [[-1.05, 1.35], [1.05, 1.35], [-1.05, -1.4], [1.05, -1.4]]) { const pod = cyl(.42, .5, .28, dark, x, .32, z, g, 16); const ring = cyl(.36, .36, .06, glow, x, .17, z, g, 16); ring.userData.hover = true; }
+  for (const s of [-1, 1]) { const w = box(1.1, .06, .7, dark, s * 1.35, .62, -1.3, g); w.rotation.z = s * -.18; box(.9, .05, .08, glow, s * 1.5, .64, -1.62, g); }
+  box(1.6, .05, 3.6, new THREE.MeshBasicMaterial({ color: '#19e3ff', transparent: true, opacity: .25, blending: THREE.AdditiveBlending, depthWrite: false }), 0, .08, 0, g);
+  return g;
+}
+function toggleCarFly() {
+  const c = cars[playerCarIdx]; if (player.mode !== 'car' || c.kind !== 'sky') return;
+  if (c.flyOn) { if (waterAt(c.pos.x, c.pos.z)) return toast('🌊 Über Wasser nicht landen – flieg erst über Land!', '#19e3ff'); c.flyOn = false; toast('🛬 Landeanflug …', '#19e3ff'); }
+  else { c.flyOn = true; c.vy = 0; toast('✈️ Flugmodus! Leertaste = hoch, Q = runter, W = Gas. G = landen', '#19e3ff'); }
+}
+function flyCarStep(c, dt, input, gy) { // vertical motion of the sky car; returns true while airborne
+  const wheelsVis = !(c.flyOn || c.y > gy + .4); for (const n in c.wheels) c.wheels[n].visible = wheelsVis;
+  if (c.flyOn) { const want = ((input.rise ? 1 : 0) - (input.sink ? 1 : 0)) * 14; c.vy = damp(c.vy || 0, want, 3, dt); c.y = clamp(c.y + c.vy * dt + Math.sin(performance.now() / 400) * .004, gy + .6, 160); return true; }
+  if (c.y > gy + .05) { c.vy = (c.vy || 0) - 14 * dt; c.y += c.vy * dt; if (c.y <= gy) { c.y = gy; if (c === cars[playerCarIdx] && c.vy < -6) { shake = .3; thud(-c.vy); toast('🛬 Gelandet!', '#19e3ff'); } c.vy = 0; } return true; }
+  c.vy = 0; return false;
+}
+// hoverboard: B toggles, fast, floats over ground and water
+const board = { mesh: null, on: false };
+function boardMesh() { const g = new THREE.Group(); const deck = new THREE.Mesh(new THREE.CapsuleGeometry(.28, 1.1, 4, 12), new THREE.MeshPhysicalMaterial({ color: '#1a1030', metalness: .5, roughness: .25, clearcoat: 1 })); deck.rotation.x = Math.PI / 2; deck.scale.set(1, 1, .18); g.add(deck);
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(.7, 1.7), new THREE.MeshBasicMaterial({ color: '#ff3d8b', transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false })); glow.rotation.x = -Math.PI / 2; glow.position.y = -.08; g.add(glow); g.userData.glow = glow;
+  for (const z of [-.45, .45]) { const r = new THREE.Mesh(new THREE.TorusGeometry(.16, .03, 6, 16), new THREE.MeshBasicMaterial({ color: '#19e3ff', toneMapped: false })); r.rotation.x = Math.PI / 2; r.position.set(0, -.06, z); g.add(r); } scene.add(g); g.visible = false; return g; }
+function toggleBoard() {
+  if (!hasBoard()) return toast('🛹 Ein Hoverboard gibt es bei PALMEN SURF in Neon City Iron.', '#ff3d8b');
+  if (player.mode !== 'foot' || player.loc !== 'out' || net.jailed || player.seat) return toast('Hoverboard geht nur draußen zu Fuß.', '#ff3d8b');
+  player.board = !player.board; if (player.board) { player.fly = false; toast('🛹 Hoverboard an! W = Gas, Shift = Turbo, Leertaste = Sprung, B = absteigen', '#ff3d8b'); } else toast('🛹 Abgestiegen.', '#ff3d8b');
+}
+function updateGear(dt) {
+  const me = player; if (me.board && (me.mode !== 'foot' || me.loc !== 'out' || net.jailed)) me.board = false;
+  if (!board.mesh) board.mesh = boardMesh(); const b = board.mesh; b.visible = !!me.board;
+  if (me.board) { b.position.set(me.pos.x, me.y + .12 + Math.sin(performance.now() / 300) * .03, me.pos.z); b.rotation.y = me.yaw; b.userData.glow.material.opacity = .4 + Math.sin(performance.now() / 120) * .15; }
+  // jet sneakers: flames under the feet while flying
+  if (!gearFx.fl) { gearFx.fl = [0, 1].map(() => { const m = new THREE.Mesh(new THREE.ConeGeometry(.09, .5, 8), new THREE.MeshBasicMaterial({ color: '#ffb347', transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false })); m.rotation.x = Math.PI; scene.add(m); m.visible = false; return m; }); }
+  const jet = me.fly && me.mode === 'foot' && hasShoes() && !net.admin ? true : me.fly && me.mode === 'foot';
+  gearFx.fl.forEach((m, i) => { m.visible = jet; if (jet) { const s = i ? 1 : -1; m.position.set(me.pos.x + Math.cos(me.yaw) * .14 * s, me.y + .02, me.pos.z - Math.sin(me.yaw) * .14 * s); m.scale.y = .8 + Math.random() * .6; } });
+  // remote hoverboards
+  for (const r of net.remotes.values()) { const on = !!r.pres?.s?.bd && r.ch?.root?.visible; if (on && !r.board) r.board = boardMesh(); if (r.board) { r.board.visible = on; if (on) { r.board.position.copy(r.ch.root.position).add(_t.set(0, .12, 0)); r.board.rotation.y = r.ch.root.rotation.y - CHAR_ROT; } } }
+  // touch buttons
+  if ((gearFx.ui = (gearFx.ui || 0) - dt) <= 0) { gearFx.ui = .5; const pc = cars[playerCarIdx], sky = me.mode === 'car' && pc?.kind === 'sky', flyable = sky || (me.mode === 'foot' && (net.admin || isVip() || hasShoes())), T = id => document.getElementById(id);
+    if (T('tFly')) { T('tFly').style.display = flyable ? '' : 'none'; T('tDown').style.display = (sky && pc.flyOn) || me.fly ? '' : 'none'; T('tBoard').style.display = hasBoard() && me.mode === 'foot' ? '' : 'none'; } }
+}
+const gearFx = { fl: null, ui: 0 };
 
 // ---------------------------------------------------------------- pedestrians
 const peds = [];
@@ -4100,7 +4149,7 @@ function updateNet(dt) {
       const [cx, cy, cz, ch2, st] = s2.c.map(Number); ensureRemoteCar(r, typeof s2.col === 'string' && /^#[0-9a-f]{6}$/i.test(s2.col) ? s2.col : '#888', !!s2.pk, s2.cm, s2.tu);
       if ([cx, cz, ch2].every(Number.isFinite)) {
         const car = r.car; const old = car.pos.clone(); car.pos.lerp(_t.set(cx, 0, cz), k); car.heading += angDiff(car.heading, ch2) * k;
-        car.g.position.set(car.pos.x, cy || 0, car.pos.z); car.g.rotation.y = car.heading; car.g.visible = s2.l === 'out';
+        car.g.position.set(car.pos.x, cy || 0, car.pos.z); if (car.kind === 'sky') for (const n in car.wheels) car.wheels[n].visible = !((cy || 0) > 1); car.g.rotation.y = car.heading; car.g.visible = s2.l === 'out';
         car.spin += old.distanceTo(car.pos) / .36 * (Math.cos(car.heading) * (car.pos.z - old.z) + Math.sin(car.heading) * (car.pos.x - old.x) < 0 ? -1 : 1);
         for (const n in car.wheels) { car.wheels[n].rotation.x = car.spin; if (n.includes('front')) car.wheels[n].rotation.y = (+st || 0) * .5; }
       }
@@ -4110,7 +4159,7 @@ function updateNet(dt) {
   net.sendT += dt; if (!net.room || net.kicked || net.sendT < (net.online > 12 ? .16 : net.online > 6 ? .11 : .08)) return; net.sendT = 0;
   const pc = cars[playerCarIdx], me = player; const r2 = v => Math.round(v * 100) / 100;
   const pos = me.mode === 'car' ? pc.pos : me.pos;
-  net.room.presence({ s: { p: [r2(pos.x), r2(me.mode === 'car' ? pc.y : me.y), r2(pos.z)], yaw: r2(me.mode === 'car' ? pc.heading : me.yaw), m: me.mode, l: me.loc, a: me.ch.anim, ts: r2(me.ch.ts || 1), c: [r2(pc.pos.x), r2(pc.y), r2(pc.pos.z), r2(pc.heading), r2(pc.steer)], col: pc.color, pk: !!pc.pickup, cm: pc.kind, tu: tuneStr(pc), ac: accStr(), sk: mySkin(), ice: frozenMe(), gd: myGender, sc: myScarf && hasScarf() ? 1 : 0, u: MY_UID, po: me.mode === 'foot' && (me.seat || me.consume) ? [me.seat ? me.seat.pose : '', me.consume ? me.consume.act : '', me.consume ? me.consume.item : ''] : 0 }, nick: net.peerMode ? net.nick : undefined }).then(() => { net.sent = (net.sent || 0) + 1; if (net.presErr) { net.presErr = ''; updateNetUI(); } }).catch(e => { if (net.presErr !== e.code) { net.presErr = e.code || 'Fehler'; updateNetUI(); } });
+  net.room.presence({ s: { p: [r2(pos.x), r2(me.mode === 'car' ? pc.y : me.y), r2(pos.z)], yaw: r2(me.mode === 'car' ? pc.heading : me.yaw), m: me.mode, l: me.loc, a: me.ch.anim, ts: r2(me.ch.ts || 1), c: [r2(pc.pos.x), r2(pc.y), r2(pc.pos.z), r2(pc.heading), r2(pc.steer)], col: pc.color, pk: !!pc.pickup, cm: pc.kind, tu: tuneStr(pc), ac: accStr(), sk: mySkin(), ice: frozenMe(), gd: myGender, sc: myScarf && hasScarf() ? 1 : 0, u: MY_UID, bd: me.board ? 1 : 0, po: me.mode === 'foot' && (me.seat || me.consume) ? [me.seat ? me.seat.pose : '', me.consume ? me.consume.act : '', me.consume ? me.consume.item : ''] : 0 }, nick: net.peerMode ? net.nick : undefined }).then(() => { net.sent = (net.sent || 0) + 1; if (net.presErr) { net.presErr = ''; updateNetUI(); } }).catch(e => { if (net.presErr !== e.code) { net.presErr = e.code || 'Fehler'; updateNetUI(); } });
 }
 function applyAdminState(d) {
   if (!d || typeof d !== 'object') return;
@@ -4129,7 +4178,7 @@ function applyAdminState(d) {
   updateNetUI();
 }
 function broadcastState() { if (net.admin && !net.coAdmin) { expireJail(); try { localStorage.setItem('inc-vip', JSON.stringify(net.state.vip || [])); localStorage.setItem('inc-jt', JSON.stringify(net.state.jt || {})); localStorage.setItem('inc-cops', JSON.stringify(net.state.cops || [])); } catch (e) { } } if (net.room && net.admin) net.room.emit('admin.state', { ...net.state, e: Date.now() }).catch(() => { }); }
-function leaveCar() { const me = player; if (me.mode !== 'car') return; const c = cars[playerCarIdx]; c.vel.set(0, 0, 0); me.mode = 'foot'; me.pos.copy(c.pos).add(new V3(Math.cos(c.heading) * 2.4, 0, -Math.sin(c.heading) * 2.4)); me.yaw = c.heading; me.ch.root.visible = true; }
+function leaveCar() { const me = player; if (me.mode !== 'car') return; const c = cars[playerCarIdx]; if (c.kind === 'sky' && (c.flyOn || c.y > .6)) { if (waterAt(c.pos.x, c.pos.z)) return toast('🌊 Hier kannst du nicht aussteigen – erst über Land landen!', '#19e3ff'); c.flyOn = false; c.y = groundY(c.pos.x, c.pos.z, 'out'); c.vy = 0; for (const n in c.wheels) c.wheels[n].visible = true; } c.vel.set(0, 0, 0); me.mode = 'foot'; me.pos.copy(c.pos).add(new V3(Math.cos(c.heading) * 2.4, 0, -Math.sin(c.heading) * 2.4)); me.yaw = c.heading; me.ch.root.visible = true; }
 function sendToJail() {
   net.jailed = true; action = null; closeMenu(); leaveCar(); player.fly = false;
   fade(() => { applyLocation('jail'); player.pos.copy(rooms.jail.spawn); player.y = 0; player.yaw = Math.PI; camYaw = player.yaw; });
@@ -4153,7 +4202,7 @@ function kickMe() {
   $('kicked').style.display = 'grid';
 }
 function toggleFly() {
-  if (!net.admin && !isVip()) return; if (net.jailed || frozenMe()) return; if (player.mode === 'car') leaveCar();
+  if (!net.admin && !isVip() && !hasShoes()) return; if (player.board) player.board = false; if (net.jailed || frozenMe()) return; if (player.mode === 'car') leaveCar();
   player.fly = !player.fly; if (!player.fly) { player.vy = 0; }
   toast(player.fly ? 'Fliegen an: Leertaste hoch, Q runter, Shift schnell' : 'Fliegen aus', '#19e3c6'); if (adminOpen) renderAdmin();
 }
@@ -4215,7 +4264,7 @@ function renderPhone() {
   if (!phoneOpen) return;
   $('phClock').textContent = (atmo.clock || '').replace(/^\S+\s/, '');
   const va = vipOrAdmin();
-  $('phVipBox').style.display = va ? '' : 'none';
+  $('phVipBox').style.display = va || hasShoes() ? '' : 'none'; $('phDance').style.display = va ? '' : 'none';
   $('phBuyVip').style.display = va ? 'none' : '';
   document.querySelector('[data-ptp="vip"]').style.display = va && rooms.vip ? '' : 'none';
   document.querySelector('[data-ptp="parkour"]').style.display = TP_SPOTS.parkour ? '' : 'none';
@@ -4495,7 +4544,8 @@ addEventListener('keydown', e => {
   if (e.repeat) return;
   if (k === 'f' && !action) toggleCar();
   if (k === 'p' && !action) toggleAdmin();
-  if (k === 'g' && (net.admin || isVip())) { toggleFly(); renderPhone(); }
+  if (k === 'g') { if (player.mode === 'car' && cars[playerCarIdx].kind === 'sky') toggleCarFly(); else if (net.admin || isVip() || hasShoes()) { toggleFly(); renderPhone(); } }
+  if (k === 'b' && !action) toggleBoard();
   if (k === 'n' && !action) togglePhone();
   if (k === 'k' && !action && !net.jailed) skinMenu();
   if (k === 'e' && !action && currentInteract) currentInteract.fn();
@@ -4616,7 +4666,7 @@ let shake = 0, driftScore = 0, driftShow = 0;
 function updateCar(c, dt, input) {
   const h = c.heading; _f.set(Math.sin(h), 0, Math.cos(h)); _r.set(Math.cos(h), 0, -Math.sin(h)); // _r: car's left in our convention
   let vF = c.vel.dot(_f), vR = c.vel.dot(_r);
-  const hb = input.hand, gas = input.up && c.fuel > 0, brk = input.down;
+  const hb = input.hand && !c.flyOn, gas = input.up && c.fuel > 0, brk = input.down;
   const wint = isWinter() && c.pos.x < 900, tn = c.tune || {}, pw = 1 + (tn.e || 0) * .08 + (c.kind === 'kart' ? .22 : 0); c.nitro = Math.min(1, (c.nitro ?? 1) + dt * .05); c.nitroOn = !!(tn.n && input.nitro && gas && c.nitro > .02); if (c.nitroOn) c.nitro -= dt / 3;
   const ACC = (16 + stats.stamina * .02) * (wint ? .7 : 1) * pw * (tn.tb ? 1.18 : 1) * (c.nitroOn ? 1.9 : 1), MAXF = (c.pickup ? 46 : 42) * pw * (c.nitroOn ? 1.3 : 1), MAXR = 12; const px = c.pos.x, pz = c.pos.z;
   if (gas) { if (vF < -.5) vF += 30 * dt; else vF += ACC * (1 - Math.max(0, vF) / MAXF) * dt; }
@@ -4638,10 +4688,11 @@ function updateCar(c, dt, input) {
   c.vel.copy(_f).multiplyScalar(vF).addScaledVector(_r, vR);
   c.heading += c.yawRate * dt;
   c.pos.addScaledVector(c.vel, dt);
-  if (waterAt(c.pos.x, c.pos.z)) { c.pos.x = px; c.pos.z = pz; if (c === cars[playerCarIdx] && c.vel.length() > 6) { shake = .4; thud(c.vel.length()); } c.vel.set(0, 0, 0); }
+  const air = c.kind === 'sky' && (c.flyOn || c.y > .6);
+  if (!air && waterAt(c.pos.x, c.pos.z)) { c.pos.x = px; c.pos.z = pz; if (c === cars[playerCarIdx] && c.vel.length() > 6) { shake = .4; thud(c.vel.length()); } c.vel.set(0, 0, 0); }
   c.drift = Math.abs(vR);
   // collisions: 3 circles along the body
-  for (const o of c.pickup ? [-2.1, 0, 2.1] : [-1.5, 0, 1.5]) {
+  if (!(air && c.y > 34)) for (const o of c.pickup ? [-2.1, 0, 2.1] : [-1.5, 0, 1.5]) {
     _t.copy(c.pos).addScaledVector(_f, o); const before = _t.clone();
     const hit = pushOut(_t, c.pickup ? 1.5 : 1.35, 'out');
     if (hit) {
@@ -4651,12 +4702,12 @@ function updateCar(c, dt, input) {
     }
   }
   // other cars
-  for (const o of allCars()) if (o !== c) {
+  if (!(air && c.y > 3)) for (const o of allCars()) if (o !== c) {
     const dx = c.pos.x - o.pos.x, dz = c.pos.z - o.pos.z, d = Math.hypot(dx, dz);
     if (d < 3.2 && d > .01) { const nx = dx / d, nz = dz / d; c.pos.x += nx * (3.2 - d); c.pos.z += nz * (3.2 - d); const vn = c.vel.x * nx + c.vel.z * nz; if (vn < 0) { c.vel.x -= nx * vn * 1.3; c.vel.z -= nz * vn * 1.3; if (-vn > 6) { shake = Math.min(1, -vn / 25); thud(-vn); } } if (!o.traffic) { o.pos.x -= nx * .3; o.pos.z -= nz * .3; } }
   }
   const lim = EXT + 30; c.pos.x = clamp(c.pos.x, -lim, NCI.x1 + 20); c.pos.z = clamp(c.pos.z, -lim, lim);
-  c.y = damp(c.y, groundY(c.pos.x, c.pos.z, 'out'), 14, dt);
+  { const gy = groundY(c.pos.x, c.pos.z, 'out'); if (!(c.kind === 'sky' && flyCarStep(c, dt, input, Math.max(gy, waterAt(c.pos.x, c.pos.z) ? WATER_Y + .3 : gy)))) c.y = damp(c.y, gy, 14, dt); }
   // effects
   if (c.drift > 3.5 && c.vel.length() > 6) {
     for (const sx of [-.8, .8]) { const p = c.pos.clone().addScaledVector(_f, -1.3).addScaledVector(_r, sx); if (Math.random() < .5) puff(p, c.tune?.sm); addSkid(p.x, c.y, p.z, c.heading); }
@@ -4800,10 +4851,10 @@ function updateFoot(dt) {
   const mv = (K('w', 'arrowup') ? 1 : 0) - (K('s', 'arrowdown') ? 1 : 0);
   me.yaw += turn * 2.8 * dt;
   const sprint = K('shift', 'ShiftLeft') && stats.energy > 3 && mv > 0;
-  const pool = me.loc === 'out' && me.pos.x > 1000 ? poolAt(me.pos.x, me.pos.z) : null; const swim = me.loc === 'out' && ((waterAt(me.pos.x, me.pos.z) && !isWinter() && me.y < WATER_Y - .5) || (pool && pool.deep && me.y < pool.surf - .5)); me.swim = swim; me.swimY = pool ? pool.surf : WATER_Y;
-  const sp = mv * (swim ? (sprint ? 4.2 : 2.6) : sprint ? 7 + stats.stamina * .04 : 3.6) * (mv < 0 ? .6 : 1);
+  const pool = me.loc === 'out' && me.pos.x > 1000 ? poolAt(me.pos.x, me.pos.z) : null; const swim = !me.board && me.loc === 'out' && ((waterAt(me.pos.x, me.pos.z) && !isWinter() && me.y < WATER_Y - .5) || (pool && pool.deep && me.y < pool.surf - .5)); me.swim = swim; me.swimY = pool ? pool.surf : WATER_Y;
+  const sp = mv * (me.board ? (K('shift', 'ShiftLeft') ? 24 : 13) : swim ? (sprint ? 4.2 : 2.6) : sprint ? 7 + stats.stamina * .04 : 3.6) * (mv < 0 ? .6 : 1);
   me.pos.x += Math.sin(me.yaw) * sp * dt; me.pos.z += Math.cos(me.yaw) * sp * dt;
-  if (sprint) stats.energy = Math.max(0, stats.energy - dt * .5);
+  if (sprint && !me.board) stats.energy = Math.max(0, stats.energy - dt * .5);
   // collisions
   if (me.loc === 'out') {
     pushOut(me.pos, .45, 'out');
@@ -4814,10 +4865,11 @@ function updateFoot(dt) {
     me.pos.x = clamp(me.pos.x, r.base.x - r.W / 2 + .6, r.base.x + r.W / 2 - .6); me.pos.z = clamp(me.pos.z, r.base.z - r.D / 2 + .6, r.base.z + r.D / 2 - .6);
   }
   // jump
-  const gy = me.loc === 'out' && nearParkour(me.pos.x, me.pos.z) ? Math.max(groundY(me.pos.x, me.pos.z, me.loc), platAt(me.pos.x, me.pos.z, me.y)) : groundY(me.pos.x, me.pos.z, me.loc);
+  let gy = me.loc === 'out' && nearParkour(me.pos.x, me.pos.z) ? Math.max(groundY(me.pos.x, me.pos.z, me.loc), platAt(me.pos.x, me.pos.z, me.y)) : groundY(me.pos.x, me.pos.z, me.loc); if (me.board) gy = Math.max(gy, waterAt(me.pos.x, me.pos.z) ? WATER_Y + .35 : gy) + .3;
   if (K(' ') && me.y <= gy + .01 && !me.swim) me.vy = 6;
   if (me.swim && gy > me.y + .5) me.vy = Math.max(me.vy, 7); // climb out at the quay
   me.vy -= 20 * dt; me.y += me.vy * dt; if (me.y < gy) { me.y = gy; me.vy = 0; }
+  if (me.board) { ch.play(me.y > gy + .3 ? 'jump' : 'idle', 1); walkInDoors(mv, dt); return; }
   ch.play(me.swim ? 'swim' : me.y > gy + .05 ? 'jump' : mv ? 'walk' : 'idle', me.swim ? (mv ? 1.6 : .7) : mv ? (sprint ? 2.2 : 1.1) * (mv < 0 ? -1 : 1) : 1);
   if (drunk > 25 && mv) me.yaw += Math.sin(performance.now() / 700) * dt * drunk / 90; // wobbly walk
   walkInDoors(mv, dt);
@@ -4879,7 +4931,7 @@ function findInteract() {
 // ---------------------------------------------------------------- HUD
 const BARS = [['energy', 'Energie', '#7dffb0'], ['strength', 'Kraft', '#ff7a45'], ['stamina', 'Ausdauer', '#19e3c6'], ['fun', 'Spaß', '#ff3d8b']];
 $('bars').innerHTML = BARS.map(([k, l, c]) => `<div class="bar"><span>${l}</span><i><b id="b_${k}" style="background:${c}"></b></i><span id="t_${k}"></span></div>`).join('');
-$('help').innerHTML = '<kbd>F</kbd>Ein-/Aussteigen <kbd>E</kbd>Benutzen <kbd>Leertaste</kbd>Drift/Springen <kbd>C</kbd>Kamera <kbd>X</kbd>Werfen <kbd>R</kbd>Wurf wechseln <kbd>N</kbd>Handy <kbd>K</kbd>Skin <kbd>Z</kbd>Rauchen <kbd>M</kbd>Ton <kbd>H</kbd>Hilfe';
+$('help').innerHTML = '<kbd>F</kbd>Ein-/Aussteigen <kbd>E</kbd>Benutzen <kbd>Leertaste</kbd>Drift/Springen <kbd>C</kbd>Kamera <kbd>X</kbd>Werfen <kbd>R</kbd>Wurf wechseln <kbd>N</kbd>Handy <kbd>B</kbd>Hoverboard <kbd>G</kbd>Fliegen <kbd>K</kbd>Skin <kbd>Z</kbd>Rauchen <kbd>M</kbd>Ton <kbd>H</kbd>Hilfe';
 const mapCv = $('map'), mg = mapCv.getContext('2d'); let mapBg;
 // detailed minimap: pre-rendered at 2 px per metre, rotates with the player like a sat-nav
 const MAP = { x0: -EXT - 70, z0: -EXT - 70, x1: NCI.x1 + 30, z1: EXT + 70, s: 2 };
@@ -5097,7 +5149,7 @@ function step(dt) {
   // player car
   const pc = cars[playerCarIdx];
   const driving = me.mode === 'car' && !menuOpen && !action && !frozenMe();
-  const inp = driving ? { up: K('w', 'arrowup'), down: K('s', 'arrowdown'), left: K('a', 'arrowleft'), right: K('d', 'arrowright'), hand: K(' '), nitro: K('shift', 'ShiftLeft') } : { hand: me.mode === 'car' };
+  const inp = driving ? { rise: K(' '), sink: K('q', 'control'), up: K('w', 'arrowup'), down: K('s', 'arrowdown'), left: K('a', 'arrowleft'), right: K('d', 'arrowright'), hand: K(' '), nitro: K('shift', 'ShiftLeft') } : { hand: me.mode === 'car' };
   if (me.mode === 'car') knockProps(pc, dt); else knockProps({ vel: new V3(), pos: me.pos, heading: 0 }, dt);
   for (const c of cars) if (!c.traffic) { if (c === pc && me.mode === 'car') updateCar(c, dt, inp); else if (c.vel.lengthSq() > .01) updateCar(c, dt, { hand: true }); }
   if (!net.state.frozen) for (const c of traffic) updateTraffic(c, dt); updateCops(dt);
@@ -5112,7 +5164,7 @@ function step(dt) {
   updateConsume(dt); updateOwner(dt); updateSpa(dt); updateFood(dt); updateDealer(dt); updateSites(dt); updatePuffs(dt); puffCheck(me.ch);
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
   if (!net.state.frozen) { updatePeds(dt); for (const n of roomNPCs) n.mixer.update(dt); }
-  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateWald(dt); updateTVStation(dt); updateKino(dt); updateWache(dt); updateNci(dt); updateTalk(dt); updateRp(dt); updateStage(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
+  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateWald(dt); updateTVStation(dt); updateKino(dt); updateWache(dt); updateNci(dt); updateGear(dt); updateTalk(dt); updateRp(dt); updateStage(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
   if (!!SKINS[mySkin()]?.suit !== !!me.ch.suit && (REAL.m.length + REAL.f.length)) rebuildPlayer();
   player.ch.setLook(mySkin(), frozenMe()); player.ch.setScarf(myScarf && hasScarf()); setAccOn(player.ch, accStr());
   if (coins.length) { const p = me.mode === 'car' ? pc.pos : me.pos; const t2 = performance.now() / 1000;
@@ -5205,7 +5257,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { waterAt, NCI, renderPhone, codePad, setJail, freeJail, jailTick, isInsult, censor, insultStrike, adminCop, hostCopJail, MY_KEY, wache, cop, startRowdy, traffic, updateCops, kino, kinoNow, kinoMenu, sitDown, seats, FILMS, stage, stageShow, berlinNow, STAGE, talkTo, nearestPed, rpStart, rpStop, get rp() { return rp; }, jobMenu, findInteract, peds, watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { GEAR, toggleBoard, toggleCarFly, buyCar, waterAt, NCI, renderPhone, codePad, setJail, freeJail, jailTick, isInsult, censor, insultStrike, adminCop, hostCopJail, MY_KEY, wache, cop, startRowdy, traffic, updateCops, kino, kinoNow, kinoMenu, sitDown, seats, FILMS, stage, stageShow, berlinNow, STAGE, talkTo, nearestPed, rpStart, rpStop, get rp() { return rp; }, jobMenu, findInteract, peds, watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
