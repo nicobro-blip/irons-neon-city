@@ -771,12 +771,28 @@ function buildInteriors() {
     interacts.push({ loc: 'tanke', pos: at(r, 5.6, -2.8), r: 1.8, label: 'Kaffeeautomat', fn: () => drinkMenu('Kaffeeautomat', '', ['espresso', 'cappu'], false) });
   }
 }
-function buildJail() {
-  const r = room('jail', 5, 10, 8, 4, mat('#7d7d7a', { roughness: 1 }), new THREE.MeshStandardMaterial({ color: '#b8b4aa', side: THREE.BackSide, roughness: 1 }), [[0, 3.6, 0, '#e8f0ff', 25], [0, 3.6, -2, '#e8f0ff', 0], [0, 3.6, 2, '#e8f0ff', 0]], true);
-  for (let x = -4.6; x <= 4.6; x += .4) cyl(.03, .03, 4, mat('#555', { metalness: .8, roughness: .4 }), x, 2, 3.7, r.g, 6);
-  interacts.push({ loc: 'jail', admin: true, pos: r.base.clone().add(new V3(0, 0, 2.2)), r: 2.4, label: 'Bannraum verlassen (Chef)', fn: () => { if (!net.admin) return; fade(() => { applyLocation('out'); player.pos.copy(player.outsidePos?.pos || shopDoors.bank.pos); player.y = .15; camYaw = player.yaw; }); } });
-  rb(r, 2.2, .45, .9, mat('#6b4a2b'), -3.5, .25, -3.3); rb(r, .5, .45, .5, mat('#ddd'), 3.8, .25, -3.4);
-  const st = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), new THREE.MeshBasicMaterial({ map: signTex('BANNRAUM', 'Warte auf den Chef', '#3a0d0d', '#ff6b6b') })); st.position.set(0, 3, -3.95); r.g.add(st);
+function buildJail() { // Bannraum = Knast-Disco: bigger, with dance floor, DJ, mirror ball and a countdown board; no admin PIN in here
+  const W = 28, D = 22, H = 6.5;
+  const r = room('jail', 5, W, D, H, mat('#2c2a30', { roughness: .9 }), new THREE.MeshStandardMaterial({ color: '#3b3542', side: THREE.BackSide, roughness: 1 }), [[0, 6, -1, '#ff3d8b', 60], [-9, 6, -5, '#19e3c6', 45], [9, 6, -5, '#7b5cff', 45]], true); r.dark = true;
+  const tiles = new THREE.InstancedMesh(new THREE.BoxGeometry(1.45, .1, 1.45), new THREE.MeshStandardMaterial({ color: '#fff', emissive: '#fff', emissiveIntensity: .4, roughness: .3 }), 60); const o = new THREE.Object3D(); let k = 0;
+  for (let b = 0; b < 6; b++) for (let a = 0; a < 10; a++) { o.position.set(-7.2 + a * 1.6, .05, -7 + b * 1.6); o.updateMatrix(); tiles.setMatrixAt(k, o.matrix); tiles.setColorAt(k++, new THREE.Color('#ff3d8b')); } r.g.add(tiles); r.tiles = tiles;
+  const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(.9, 1), new THREE.MeshStandardMaterial({ color: '#ddd', metalness: .9, roughness: .15, flatShading: true, emissive: '#555' })); ball.position.set(0, 5.3, -3); r.g.add(ball); r.ball = ball;
+  r.beams = []; for (let b = 0; b < 4; b++) { const c = new THREE.Mesh(new THREE.ConeGeometry(1.4, 6, 16, 1, true), new THREE.MeshBasicMaterial({ color: ['#ff3d8b', '#19e3c6', '#ffe14d', '#7b5cff'][b], transparent: true, opacity: .16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); c.geometry.translate(0, -3, 0); c.position.set(-7.5 + b * 5, 6.2, -4); r.g.add(c); r.beams.push(c); }
+  // DJ booth + dancing DJ + speakers
+  rb(r, 6, 1.4, 1.6, mat('#111'), 0, .7, -D / 2 + 1.4); box(5.6, .3, .05, mat('#000', { emissive: '#19e3c6', emissiveIntensity: 2 }), 0, 1.2, -D / 2 + 2.22, r.g); npcAt(r, 0, -D / 2 + .7, 0, 'dance', '#ff3d8b', .9);
+  for (const s of [-1, 1]) for (let q = 0; q < 2; q++) rb(r, 1.6, 1.5, 1.4, mat('#0b0b0d', { roughness: .8 }), s * 5, .75 + q * 1.5, -D / 2 + 1.2, q === 0);
+  { const st = new THREE.Mesh(new THREE.PlaneGeometry(8, 1.6), new THREE.MeshBasicMaterial({ map: signTex('BANNRAUM', 'Knast-Disco · Zeit absitzen', '#3a0d0d', '#ff6b6b'), toneMapped: false })); st.position.set(0, 4.3, -D / 2 + .06); r.g.add(st); }
+  // countdown board on the left wall
+  { const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; r.tg = cv.getContext('2d'); r.tt = new THREE.CanvasTexture(cv); r.tt.colorSpace = THREE.SRGBColorSpace; const bm = new THREE.Mesh(new THREE.PlaneGeometry(5, 2.5), new THREE.MeshBasicMaterial({ map: r.tt, toneMapped: false })); bm.position.set(-W / 2 + .06, 3, 0); bm.rotation.y = Math.PI / 2; r.g.add(bm); }
+  // prison bars across the front + guard behind them
+  { const n = Math.floor(W / .4), bars = new THREE.InstancedMesh(new THREE.CylinderGeometry(.03, .03, H, 6), mat('#555', { metalness: .8, roughness: .4 }), n), m4 = new THREE.Matrix4(); for (let i = 0; i < n; i++) bars.setMatrixAt(i, m4.makeTranslation(-W / 2 + .2 + i * .4, H / 2, D / 2 - .4)); bars.instanceMatrix.needsUpdate = true; r.g.add(bars); }
+  // bunks, benches and a bar for water
+  for (const z of [-2, 2, 6]) { rb(r, 1, .5, 2.2, mat('#6b4a2b'), W / 2 - 1, .25, z); box(1, .12, 2.1, mat('#d6d0c4'), W / 2 - 1, .56, z, r.g); }
+  for (const x of [-11, -8]) { rb(r, 2.2, .45, .7, mat('#5a5f6a'), x, .23, 6); const wp = at(r, x, 6); addSeat('jail', wp.x, wp.z - .3, 0, 'sit', 'Hinsetzen', .03); }
+  rb(r, 4, 1.1, 1, mat('#1a1a22'), 9, .55, -6); box(4.1, .05, 1.05, mat('#ff3d8b', { emissive: '#ff3d8b', emissiveIntensity: .6 }), 9, 1.12, -6, r.g); npcAt(r, 9, -7, 0, 'idle', '#444');
+  interacts.push({ loc: 'jail', pos: at(r, 9, -4.8), r: 2.4, label: '🥤 Knast-Bar (nur Wasser & Cola)', fn: () => drinkMenu('Knast-Bar', 'Hier gibt es nur Alkoholfreies', ['water', 'cola', 'mate'], true) });
+  interacts.push({ loc: 'jail', pos: at(r, -W / 2 + 2, 0), r: 2.6, label: '⏱ Meine Zeit', fn: () => toast(net.jailed ? jailLeftTxt() : 'Du bist nicht eingesperrt.', '#ff3d8b') });
+  interacts.push({ loc: 'jail', admin: true, pos: at(r, 0, D / 2 - 2), r: 2.4, label: 'Bannraum verlassen (Chef)', fn: () => { if (!net.admin) return; fade(() => { applyLocation('out'); player.pos.copy(player.outsidePos?.pos || shopDoors.bank.pos); player.y = .15; camYaw = player.yaw; }); } });
 }
 function shelves(r, x, z, rot, len) {
   const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot; r.g.add(g);
@@ -842,9 +858,9 @@ function drawTV(t) {
   tv.tex.needsUpdate = true;
 }
 function updateTV() {
-  if (player.loc !== 'disco') beatPulse *= .86;
+  if (player.loc !== 'disco' && player.loc !== 'jail') beatPulse *= .86;
   const here = player.loc === 'villa', t = Date.now() / 1000; // shared "live" clock: everyone sees the same show
-  music.on = player.loc === 'disco' || (tv.on && here); const si = Math.floor(t / 45) % TV_SHOWS.length;
+  music.on = player.loc === 'disco' || player.loc === 'jail' || (tv.on && here); const si = Math.floor(t / 45) % TV_SHOWS.length;
   music.vocal = tv.on && here && TV_SHOWS[si].kind === 'sing';
   if (tv.on && here && si !== tv.show) { tv.show = si; music.song = si % SONGS.length; }
   if (here && performance.now() - tv.last > 66) { tv.last = performance.now(); drawTV(t); }
@@ -3305,6 +3321,123 @@ function updateRowdyTraffic(c, dt) { // called from updateTraffic for the wild c
   const tc = c.traffic; if (tc.stopped) { tc.speed = damp(tc.speed, 0, 3, dt); return true; } return false;
 }
 
+// ---------------------------------------------------------------- POLIZEI: police role, jail with timer (police up to 24 h, owner up to months or forever), insult filter, police station
+const JAIL_DUR = [['10 Min', 10], ['1 Std', 60], ['6 Std', 360], ['24 Std', 1440], ['1 Woche', 10080], ['2 Wochen', 20160], ['1 Monat', 43200], ['3 Monate', 129600], ['Für immer', 0]];
+const JAIL_WHY = ['Beleidigung', 'Spam', 'Trollen / Stören', 'Unfall gebaut', 'Regelbruch'];
+const isOwnerMe = () => net.admin && !net.coAdmin;
+function isCopMe() { return (net.state.cops || []).includes(MY_KEY); }
+function cleanJT(o) { const r = {}; if (!o || typeof o !== 'object' || Array.isArray(o)) return r; for (const [k, v] of Object.entries(o).slice(0, 300)) { if (typeof k !== 'string' || k.length > 40 || !v || typeof v !== 'object') continue; const u = +v.u; if (!Number.isFinite(u) || u < 0) continue; r[k] = { u, w: String(v.w || '').slice(0, 40), by: ['chef', 'admin', 'polizei', 'auto'].includes(v.by) ? v.by : 'chef', n: String(v.n || '').slice(0, 24), c: String(v.c || '').slice(0, 24) }; } return r; }
+function myJailEntry(st = net.state) { for (const k in st.jt || {}) if (isMe(k)) return st.jt[k]; return null; }
+function saveLocalJail() { if (net.admin) return; try { if (net.jailInfo) localStorage.setItem('inc-jail', JSON.stringify(net.jailInfo)); else localStorage.removeItem('inc-jail'); } catch (e) { } }
+function expireJail() { const jt = net.state.jt ||= {}, now = Date.now(); for (const k of Object.keys(jt)) if (jt[k].u && jt[k].u <= now) { delete jt[k]; net.state.jail = net.state.jail.filter(x => x !== k); } }
+function durTxt(m) { return !m ? 'für immer' : m < 60 ? `${m} Min` : m < 1440 ? `${Math.round(m / 60)} Std` : m < 10080 ? `${Math.round(m / 1440)} Tage` : m < 43200 ? `${Math.round(m / 10080)} Wochen` : `${Math.round(m / 43200)} Monate`; }
+function fmtLeft(ms) { const s = Math.max(0, Math.ceil(ms / 1000)), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60, p = x => String(x).padStart(2, '0'); return (d ? `${d} T ` : '') + `${p(h)}:${p(m)}:${p(ss)}`; }
+function jailLeftTxt() { const ji = net.jailInfo; return !ji || !ji.u ? 'Dauerhaft gesperrt – nur der Chef kann dich freilassen.' : `Noch ${fmtLeft(ji.u - Date.now())}, dann bist du frei.`; }
+const BYTXT = { chef: 'dem Chef', admin: 'einem Admin', polizei: 'der Polizei', auto: 'der Auto-Polizei' };
+function setJail(k, mins, w, by, name, copName) {
+  const jt = net.state.jt ||= {}; jt[k] = { u: mins ? Date.now() + mins * 6e4 : 0, w: String(w || '').slice(0, 40), by, n: String(name || 'Spieler').slice(0, 24), c: String(copName || '').slice(0, 24) };
+  if (!net.state.jail.includes(k)) net.state.jail.push(k); broadcastState();
+}
+function freeJail(k, r) { const jt = net.state.jt ||= {}; delete jt[k]; net.state.jail = net.state.jail.filter(x => x !== k && (!r || x !== (r.by || r.peer))); broadcastState(); }
+function jailCtl(r, mk) {
+  const k = vipKeyOf(r), jailed = net.state.jail.includes(k) || net.state.jail.includes(r.by || r.peer), e = net.state.jt?.[k];
+  const sel = document.createElement('select'); sel.className = 'asel'; JAIL_DUR.filter(([, m]) => isOwnerMe() || (m && m <= 1440)).forEach(([t, m]) => { const o = document.createElement('option'); o.value = m; o.textContent = t; sel.append(o); }); sel.value = 60;
+  const why = document.createElement('select'); why.className = 'asel'; JAIL_WHY.forEach(t => { const o = document.createElement('option'); o.value = o.textContent = t; why.append(o); });
+  const go = () => { const m = +sel.value; setJail(k, m, why.value, isOwnerMe() ? 'chef' : 'admin', r.name, net.nick); adminSig = ''; renderAdmin(); toast(`🚔 ${r.name || 'Spieler'} sitzt jetzt ${m ? durTxt(m) : 'für immer'} im Knast (${why.value}).`, '#ffb347'); };
+  if (!jailed) return [sel, why, mk('Knast', go, 'warn')];
+  const info = document.createElement('small'); info.className = 'ajail'; info.textContent = e ? (e.u ? `⏱ ${fmtLeft(e.u - Date.now())}` : '⏱ für immer') : '⏱ ohne Zeit';
+  return [info, sel, mk('Zeit setzen', go), mk('Freilassen', () => { freeJail(k, r); adminSig = ''; renderAdmin(); toast('Spieler freigelassen', '#7dffb0'); })];
+}
+function adminCop(k) { const c = net.state.cops ||= []; const i = c.indexOf(k); if (i >= 0) c.splice(i, 1); else c.push(k); broadcastState(); adminSig = ''; renderAdmin(); toast(i >= 0 ? '👮 Polizei-Rolle weggenommen' : '👮 Spieler ist jetzt Polizei (darf bis 24 Std. Knast geben)', '#5ab8ff'); }
+// host side (the owner's game is the host): police requests and the insult filter
+function hostCopJail(peerId, pres, m) {
+  if (!isOwnerMe()) return; const ck = pres ? 'u:' + String(pres.s?.u || '').slice(0, 16) : MY_KEY; if (peerId && !(net.state.cops || []).includes(ck)) return;
+  const mins = clamp(Math.round(+m.m || 0), 1, 1440), k = String(m.k || '').slice(0, 40); const r = [...net.remotes.values()].find(x => vipKeyOf(x) === k); if (!r || net.room?.isAdminPeer?.(r.peer) || r.peer === peerId) return;
+  const ex = net.state.jt?.[k], until = Date.now() + mins * 6e4; if (ex && (ex.u === 0 || ex.u > until)) return; const w = JAIL_WHY.includes(m.w) ? m.w : 'Regelbruch', cn = String(pres?.nick || 'Polizei').slice(0, 24);
+  setJail(k, mins, w, 'polizei', r.name, cn); renderAdmin(); toast(`👮 ${cn} hat ${r.name || 'einen Spieler'} für ${durTxt(mins)} festgenommen (${w}).`, '#5ab8ff');
+}
+const INSULT = /(hurensohn|hure\b|wichser|fotze|missgeburt|spast|spasti|arschloch|arschgeburt|bastard|schlampe|nutte|\bfick|drecksau|dreckssau|vollidiot|\bidiot|behindert|\bmongo|kanake|neger|penner|\bfuck|bitch|motherf|asshole|\bcunt|retard|nigg|\bschwuchtel|\bopfa\b)/gi;
+const normTxt = x => String(x).toLowerCase().replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e').replace(/4|@/g, 'a').replace(/\$/g, 's');
+function isInsult(x) { INSULT.lastIndex = 0; return INSULT.test(normTxt(x)); }
+function censor(x) { const n = normTxt(x); let out = '', i = 0; INSULT.lastIndex = 0; let mm; while ((mm = INSULT.exec(n))) { const end = n.indexOf(' ', mm.index) < 0 ? n.length : n.indexOf(' ', mm.index); out += x.slice(i, mm.index) + '★'.repeat(Math.max(3, end - mm.index)); i = end; INSULT.lastIndex = end; } return out + x.slice(i); }
+const insultStrikes = {};
+function insultStrike(peerId, pr, say) {
+  if (!isOwnerMe() || net.room?.isAdminPeer?.(peerId)) return; const k = pr?.s?.u ? 'u:' + String(pr.s.u).slice(0, 16) : peerId, nick = String(pr?.nick || 'Spieler').slice(0, 24); const n = insultStrikes[k] = (insultStrikes[k] || 0) + 1;
+  if (n === 1) { say(`${nick}, bitte keine Beleidigungen! Beim nächsten Mal geht's in den Knast.`); return; }
+  const mins = Math.min(1440, n === 2 ? 15 : 60 * (n - 2)); const ex = net.state.jt?.[k]; if (ex && (ex.u === 0 || ex.u > Date.now() + mins * 6e4)) return;
+  setJail(k, mins, 'Beleidigung', 'auto', nick, 'Auto-Polizei'); renderAdmin(); say(`${nick} muss wegen Beleidigung für ${durTxt(mins)} in den Knast.`); toast(`🚔 ${nick} automatisch ${durTxt(mins)} Knast (Beleidigung).`, '#5ab8ff');
+}
+// client: police menu on the phone
+function copArrestMenu() {
+  if (!isCopMe()) return; if (!net.room?.copJail) return toast('Festnehmen geht nur, wenn der Chef online ist.', '#ffb347');
+  const near = [...net.remotes.values()].filter(r => r.ch?.root?.visible && (r.pres.s?.l || 'out') === player.loc && r.ch.root.position.distanceTo(player.pos) < 25 && !net.state.jail.includes(vipKeyOf(r)));
+  if (!near.length) return toast('👮 Kein Spieler in deiner Nähe (25 m).', '#5ab8ff');
+  togglePhone(false); openMenu('👮 Festnehmen', 'Wen? (nur Spieler in deiner Nähe)', near.slice(0, 8).map(r => [r.name || 'Spieler', 0, () => setTimeout(() => copDurMenu(r), 60)]));
+}
+function copDurMenu(r) { openMenu(`👮 ${r.name || 'Spieler'}: wie lange?`, 'Polizei darf höchstens 24 Std. geben', [['5 Min', 5], ['15 Min', 15], ['30 Min', 30], ['1 Std', 60], ['6 Std', 360], ['24 Std', 1440]].map(([t, m]) => [t, 0, () => setTimeout(() => copWhyMenu(r, m), 60)])); }
+function copWhyMenu(r, m) { openMenu(`👮 ${r.name || 'Spieler'}: Grund?`, `Knast für ${durTxt(m)}`, JAIL_WHY.map(w => [w, 0, () => { net.room.copJail(vipKeyOf(r), m, w); toast(`🚔 ${r.name || 'Spieler'} wird für ${durTxt(m)} festgenommen (${w}).`, '#5ab8ff'); }])); }
+function copSkinToggle() { if (!isCopMe() && !net.admin) return; ownSkin = ownSkin === 'polizei' ? 'normal' : 'polizei'; try { localStorage.setItem('inc-skin', ownSkin); } catch (e) { } rebuildPlayer(); toast(ownSkin === 'polizei' ? '👮 Uniform an – Dienst beginnt!' : 'Uniform aus – Feierabend.', '#5ab8ff'); }
+// timer HUD, expiry and local enforcement (a reload does not end the sentence)
+let jailLocalChecked = false;
+function jailTick() {
+  if (!started) return;
+  if (!jailLocalChecked) { jailLocalChecked = true; if (!net.admin && !net.jailed) { let ji = null; try { ji = JSON.parse(localStorage.getItem('inc-jail') || 'null'); } catch (e) { } if (ji && typeof ji === 'object' && (ji.u === 0 || ji.u > Date.now())) { net.jailInfo = cleanJT({ x: ji }).x || null; if (net.jailInfo) sendToJail(); } } }
+  if (net.jailed && net.jailInfo?.u && net.jailInfo.u <= Date.now()) { releaseFromJail(); toast('⏱ Deine Zeit ist um – du bist frei!', '#7dffb0'); }
+  let el = document.getElementById('jailHud'); if (!net.jailed) { if (el) el.style.display = 'none'; return; }
+  if (!el) { el = document.createElement('div'); el.id = 'jailHud'; el.style.cssText = 'position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:25;background:rgba(60,8,18,.86);border:2px solid #ff3d8b;color:#fff;padding:8px 16px;border-radius:12px;font:600 15px "Barlow Semi Condensed",sans-serif;text-align:center;pointer-events:none;box-shadow:0 0 18px #ff3d8b66'; document.body.append(el); }
+  const ji = net.jailInfo; el.style.display = 'block';
+  el.innerHTML = `🚔 <b>KNAST</b> · ${ji?.u ? 'noch <b style="font-size:19px">' + fmtLeft(ji.u - Date.now()) + '</b>' : '<b>FÜR IMMER</b>'}<br><small>${ji?.w ? 'Grund: ' + ji.w.replace(/[<>&]/g, '') + ' · ' : ''}eingesperrt von ${BYTXT[ji?.by] || 'dem Chef'}</small>`;
+}
+setInterval(jailTick, 1000);
+// ---- the police station (Wache)
+SHOPS.push({ id: 'wache', name: 'POLIZEI', sub: 'Wache Neon City · 24/7', block: [-3, -1], side: [0, 1], cells: 2, h: 12, wall: '#dfe5ec', accent: '#1f4fd6', sign: ['#1f4fd6', '#ffffff'], icon: '🚓' });
+SHOP_WELCOME.wache = '🚓 Polizeiwache Neon City – Wie können wir helfen?';
+const wache = { g: null, tex: null, last: 0 };
+function drawJailBoard(g, W, H) {
+  g.fillStyle = '#0e1630'; g.fillRect(0, 0, W, H); g.fillStyle = '#1f4fd6'; g.fillRect(0, 0, W, 56); g.fillStyle = '#fff'; g.font = 'bold 32px "Russo One", Impact'; g.textAlign = 'left'; g.fillText('IM KNAST', 20, 40);
+  g.font = '600 18px sans-serif'; g.textAlign = 'right'; g.fillText(atmo.clock || '', W - 18, 36); g.textAlign = 'left';
+  const L = Object.entries(net.state.jt || {}).filter(([k]) => net.state.jail.includes(k)).sort((a, b) => (a[1].u || 9e15) - (b[1].u || 9e15)).slice(0, 7);
+  if (!L.length) { g.fillStyle = '#9fb4ff'; g.font = '24px sans-serif'; g.fillText('Alle Zellen leer – braves Neon City! 👍', 24, 120); return; }
+  L.forEach(([k, e], i) => { const y = 96 + i * 38; g.fillStyle = i % 2 ? '#15204a' : '#101a3c'; g.fillRect(12, y - 26, W - 24, 34); g.fillStyle = '#fff'; g.font = 'bold 20px sans-serif'; g.fillText(e.n || 'Spieler', 22, y); g.fillStyle = '#9fb4ff'; g.font = '17px sans-serif'; g.fillText(e.w || '', W * .42, y); g.fillStyle = e.u ? '#ffd23f' : '#ff3d8b'; g.textAlign = 'right'; g.fillText(e.u ? fmtLeft(e.u - Date.now()) : 'FÜR IMMER', W - 22, y); g.textAlign = 'left'; });
+}
+function wacheRoom() {
+  const W = 22, D = 18, H = 5;
+  const r = room('wache', 27, W, D, H, mat('#c9ced6', { roughness: .5 }), new THREE.MeshStandardMaterial({ color: '#dfe5ec', side: THREE.BackSide, roughness: .9 }), [[0, 4.6, 2, '#f4f8ff', 16], [-6, 4.6, -4, '#f4f8ff', 9], [6, 4.6, -4, '#e8f0ff', 8]]); r.soft = .2;
+  const blue = mat('#1f4fd6', { roughness: .4 }), dark = mat('#1b2233', { roughness: .5 }), metal = mat('#8a929e', { metalness: .8, roughness: .35 });
+  // reception
+  rb(r, 7, 1.15, 1.1, blue, -4, .58, 1); box(7.2, .06, 1.25, mat('#e8ecf2', { roughness: .3 }), -4, 1.18, 1, r.g); npcAt(r, -4, -.2, 0, 'idle', '#1f3a8a');
+  box(.55, .38, .05, new THREE.MeshStandardMaterial({ color: '#111', emissive: '#5ab8ff', emissiveIntensity: .5 }), -2.6, 1.42, .7, r.g);
+  { const sg = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.3), new THREE.MeshBasicMaterial({ map: signTex('POLIZEI', 'Wache Neon City · Notruf 110', '#1f4fd6', '#ffffff'), toneMapped: false })); sg.position.set(-4, 3.6, -D / 2 + .05); r.g.add(sg); }
+  // jail board (live)
+  { const cv = document.createElement('canvas'); cv.width = 640; cv.height = 380; wache.g = cv.getContext('2d'); wache.tex = new THREE.CanvasTexture(cv); wache.tex.colorSpace = THREE.SRGBColorSpace; const bm = new THREE.Mesh(new THREE.PlaneGeometry(5, 3), new THREE.MeshBasicMaterial({ map: wache.tex, toneMapped: false })); bm.position.set(-W / 2 + .06, 2.4, -2); bm.rotation.y = Math.PI / 2; r.g.add(bm); drawJailBoard(wache.g, 640, 380); wache.tex.needsUpdate = true; }
+  // holding cells with bars on the right
+  const barGeo = new THREE.CylinderGeometry(.035, .035, H, 6), cells = 3, cw = 3.2, z0 = -D / 2, z1 = -D / 2 + 4; const nb = cells * Math.ceil(cw / .3); const bars = new THREE.InstancedMesh(barGeo, metal, nb); const m4 = new THREE.Matrix4(); let n = 0;
+  for (let c = 0; c < cells; c++) { const x0 = W / 2 - .2 - (c + 1) * cw; rb(r, .15, H, 4, mat('#b9c0ca'), x0, H / 2, (z0 + z1) / 2); for (let x = x0 + .3; x < x0 + cw - .1 && n < nb; x += .3) bars.setMatrixAt(n++, m4.makeTranslation(x, H / 2, z1)); addBoxC('wache', r.base.x + x0 + cw / 2, r.base.z + z1, cw / 2, .15);
+    rb(r, 1.9, .45, .8, mat('#6b7380'), x0 + cw / 2, .25, z0 + .6); if (c === 1) { const pn = npcAt(r, x0 + cw / 2, z0 + .7, 0, 'idle', '#ff7a1a'); pn.setPose?.('sit'); pn.root.position.y = .1; } }
+  bars.count = n; bars.instanceMatrix.needsUpdate = true; r.g.add(bars);
+  { const st = new THREE.Mesh(new THREE.PlaneGeometry(4, .7), new THREE.MeshBasicMaterial({ map: signTex('ZELLEN', 'Nur Personal', '#222', '#ffd23f') })); st.position.set(W / 2 - 5, 4.4, z1 + .2); r.g.add(st); }
+  // office desks
+  for (const [x, z] of [[2, 3.5], [6, 3.5]]) { rb(r, 2.2, .8, 1.1, mat('#e4e7ec'), x, .4, z); box(.6, .4, .05, new THREE.MeshStandardMaterial({ color: '#111', emissive: '#5ab8ff', emissiveIntensity: .45 }), x, 1.05, z - .3, r.g); npcAt(r, x, z - 1, 0, 'idle', '#1f3a8a').setPose?.('sit'); }
+  // waiting chairs
+  for (const x of [-9, -8, -7]) { box(.55, .08, .55, blue, x, .45, 6.5, r.g); box(.55, .5, .06, blue, x, .72, 6.8, r.g); const wp = at(r, x, 6.5); addSeat('wache', wp.x, wp.z, Math.PI, 'sit', 'Warten', .03); }
+  interacts.push({ loc: 'wache', pos: at(r, -4, 2.4), r: 2.8, label: '🚓 Wache: Anliegen', fn: () => openMenu('Polizeiwache', isCopMe() ? 'Hallo Kollege! 👮' : 'Wie können wir helfen?', [
+    ['📋 Wer sitzt gerade im Knast?', 0, () => { const L = Object.values(net.state.jt || {}); toast(L.length ? '🚔 Im Knast: ' + L.slice(0, 6).map(e => `${e.n} (${e.u ? fmtLeft(e.u - Date.now()) : 'für immer'})`).join(' · ') : '👍 Gerade sitzt niemand im Knast.', '#5ab8ff'); }],
+    ['ℹ️ Regeln von Neon City', 0, () => toast('Keine Beleidigungen, kein Spam, kein Trollen. Wer beleidigt, kommt automatisch in den Knast. Polizei darf bis 24 Std. geben, der Chef auch länger.', '#5ab8ff')],
+    ...(isCopMe() || net.admin ? [['👮 Uniform an/aus', 0, copSkinToggle], ['🚔 Jemanden festnehmen', 0, () => setTimeout(copArrestMenu, 60)]] : []),
+  ]) });
+  // patrol car parked outside
+  const d = shopDoors.wache; if (d) { const pc = makePoliceCar(); pc.g.visible = true; const sd = new V3(d.n.z, 0, -d.n.x); pc.pos.copy(d.pos).addScaledVector(d.n, 7).addScaledVector(sd, 6); pc.heading = Math.atan2(sd.x, sd.z); pc.parked = true; }
+}
+function updateWache(dt) {
+  const now = performance.now();
+  if (player.loc === 'wache' && wache.g && now - wache.last > 1000) { wache.last = now; drawJailBoard(wache.g, 640, 380); wache.tex.needsUpdate = true; }
+  const jr = rooms.jail; if (jr?.tiles && player.loc === 'jail') { const tt = now / 1000, cols = ['#ff3d8b', '#19e3c6', '#ffe14d', '#7b5cff', '#ff7a45'], c = new THREE.Color(); beatPulse = Math.max(0, beatPulse - dt * 4);
+    for (let k = 0; k < jr.tiles.count; k++) { const a = k % 10, b = Math.floor(k / 10); c.set(cols[(a + b + Math.floor(tt * 2.07)) % cols.length]).multiplyScalar(.22 + beatPulse * .5 * ((a + b) % 2 ? 1 : .6)); jr.tiles.setColorAt(k, c); }
+    jr.tiles.instanceColor.needsUpdate = true; jr.ball.rotation.y += dt * .8; jr.beams.forEach((b, k) => { b.rotation.z = Math.sin(tt * 1.3 + k) * .6; b.rotation.x = Math.cos(tt * .9 + k * 2) * .4; });
+    if (now - (jr.lastT || 0) > 1000) { jr.lastT = now; const g = jr.tg, W = 512, H = 256; g.fillStyle = '#12040a'; g.fillRect(0, 0, W, H); g.fillStyle = '#ff3d8b'; g.font = 'bold 30px "Russo One", Impact'; g.textAlign = 'center'; g.fillText(net.jailed ? 'DEINE ZEIT' : 'KNAST-DISCO', W / 2, 52);
+      const ji = net.jailInfo; g.fillStyle = '#fff'; g.font = 'bold 58px "Russo One", Impact'; g.fillText(net.jailed ? (ji?.u ? fmtLeft(ji.u - Date.now()) : 'FÜR IMMER') : `${net.state.jail.length} drin`, W / 2, 140); g.fillStyle = '#ffb3cf'; g.font = '600 22px sans-serif'; g.fillText(net.jailed ? (ji?.w ? 'Grund: ' + ji.w : 'Warte auf den Chef') : 'Admin-Ansicht', W / 2, 200); jr.tt.needsUpdate = true; } }
+}
+
 // ---------------------------------------------------------------- pedestrians
 const peds = [];
 const RING = S - 18;
@@ -3524,7 +3657,7 @@ function applyLocation(id) {
   if (shopDoors[id]) player.outsidePos = { pos: shopDoors[id].pos.clone(), yaw: Math.atan2(shopDoors[id].n.x, shopDoors[id].n.z) };
   r.lights.forEach(([x, y, z, col, int], k) => { iLights[k].position.copy(r.base).add(new V3(x, y, z)); iLights[k].color.set(col); iLights[k].intensity = int; });
   const dark = !!r.dark, soft = r.soft || 1; hemi.intensity = (dark ? .1 : .5) * soft; sun.intensity = (dark ? 0 : 1.2) * soft; scene.environmentIntensity = (dark ? .15 : .6) * (soft < 1 ? .7 : 1);
-  music.on = id === 'disco'; sky.visible = false; renderer.toneMappingExposure = .62; stars.visible = false; for (const l of nearLights) l.intensity = 0; headLight.intensity = 0; if (bloom) { bloom.strength = dark || id === 'disco' ? .7 : .25; bloom.threshold = .7; } if (grade) { grade.uniforms.uTint.value.set(1, 1, 1); grade.uniforms.uSat.value = 1.08; grade.uniforms.uVig.value = .35; }
+  music.on = id === 'disco' || id === 'jail'; sky.visible = false; renderer.toneMappingExposure = .62; stars.visible = false; for (const l of nearLights) l.intensity = 0; headLight.intensity = 0; if (bloom) { bloom.strength = dark || id === 'disco' ? .7 : .25; bloom.threshold = .7; } if (grade) { grade.uniforms.uTint.value.set(1, 1, 1); grade.uniforms.uSat.value = 1.08; grade.uniforms.uVig.value = .35; }
   scene.background = new THREE.Color(dark ? '#05030a' : '#1c1a22'); scene.fog = r.fog || null;
 }
 function enterShop(id) {
@@ -3536,7 +3669,7 @@ function enterShop(id) {
   });
 }
 function exitShop() {
-  if (net.jailed) return toast('Du sitzt im Bannraum. Nur der Chef kann dich freilassen.', '#ff3d8b');
+  if (net.jailed) return toast(`Du sitzt im Bannraum. ${jailLeftTxt()}`, '#ff3d8b');
   fade(() => { applyLocation('out'); player.pos.copy(player.outsidePos.pos); player.yaw = player.outsidePos.yaw; camYaw = player.yaw; });
 }
 function toggleCar() {
@@ -3562,7 +3695,7 @@ let MY_UID = ''; try { MY_UID = localStorage.getItem('inc-uid') || ''; if (!MY_U
 let savedVip = []; try { savedVip = JSON.parse(localStorage.getItem('inc-vip') || '[]').filter(x => typeof x === 'string'); } catch (e) { }
 const vipKeyOf = r => r?.pres?.s?.u ? 'u:' + String(r.pres.s.u).slice(0, 16) : (r.by || r.peer);
 const MAX_PLAYERS = +window.MAX_PLAYERS_TEST || 24;
-const net = { room: null, user: null, admin: false, myId: null, myPeer: null, remotes: new Map(), names: {}, state: { frozen: false, jail: [], kick: [], event: null, es: 1, skin: null, vip: [] }, jailed: false, kicked: false, sendT: 0, online: 1 };
+const net = { room: null, user: null, admin: false, myId: null, myPeer: null, remotes: new Map(), names: {}, state: { frozen: false, jail: [], kick: [], event: null, es: 1, skin: null, vip: [], jt: {}, cops: [] }, jailed: false, kicked: false, sendT: 0, online: 1 };
 const frozenMe = () => net.state.frozen && !net.admin;
 let ownSkin = 'normal'; try { const v = localStorage.getItem('inc-skin'); if (SKINS[v]) ownSkin = v; } catch (e) { }
 const mySkin = () => { const k = (net.admin ? ownSkin : net.state.skin) || ownSkin; return hasSkin(k) || (k === net.state.skin && !net.admin) ? k : 'normal'; };
@@ -3570,7 +3703,7 @@ function rebuildPlayer() { const old = player.ch, vis = old.root.visible; scene.
 const SKIN_PRICE = { normal: 0, sportler: 50, polizei: 100, anzug: 150, astronaut: 250, neon: 400, gold: 1000, street: 80, sommer: 120, leder: 300, trainer: 150, miami: 450, rapper: 600, camo: 200 };
 let owned = ['normal']; try { const v = JSON.parse(localStorage.getItem('inc-owned') || '[]'); if (Array.isArray(v)) owned = [...new Set(['normal', ...v.filter(k => SKINS[k] || k === 'scarf' || /^acc_[gckh]$/.test(k))])]; } catch (e) { }
 const isChef = () => net.admin && !net.coAdmin;
-const hasSkin = k => SKINS[k]?.chef ? isChef() : (net.admin || owned.includes(k) || !SKIN_PRICE[k]);
+const hasSkin = k => SKINS[k]?.chef ? isChef() : (net.admin || owned.includes(k) || !SKIN_PRICE[k] || (k === 'polizei' && isCopMe()));
 let myScarf = false; try { myScarf = localStorage.getItem('inc-scarf') === '1'; } catch (e) { }
 const hasScarf = () => net.admin || owned.includes('scarf');
 // male or female figure: chosen on the start screen or in the skin menu (K); other players see it too
@@ -3591,7 +3724,8 @@ function skinMenu() {
       ownSkin = k; try { localStorage.setItem('inc-skin', k); } catch (e) { } toast('Skin: ' + SKIN_NAMES[k]); }];
   }).concat([[myScarf && hasScarf() ? '🧣 Schal ablegen' : hasScarf() ? '🧣 Schal anziehen' : '🧣 Schal kaufen', hasScarf() ? 0 : 120, () => { if (!hasScarf()) { owned.push('scarf'); try { localStorage.setItem('inc-owned', JSON.stringify(owned)); } catch (e) { } toast('Schal gekauft!', '#7dffb0'); myScarf = true; } else myScarf = !myScarf; try { localStorage.setItem('inc-scarf', myScarf ? '1' : '0'); } catch (e) { } player.ch.setScarf(myScarf); }], ['Figur: Mann' + (myGender === 'm' ? ' (aktiv)' : ''), 0, () => setGender('m')], ['Figur: Frau' + (myGender === 'f' ? ' (aktiv)' : ''), 0, () => setGender('f')]]));
 }
-const isMe = k => k && (k === net.myId || k === net.myPeer);
+const MY_KEY = 'u:' + MY_UID.slice(0, 16);
+const isMe = k => k && (k === net.myId || k === net.myPeer || k === MY_KEY);
 const keyOf = p => p.by || p.peer;
 function allCars() { const a = cars.slice(); for (const r of net.remotes.values()) if (r.car.g.visible) a.push(r.car); return a; }
 async function initNet() {
@@ -3659,7 +3793,7 @@ async function initPeerNet() {
   let opened = false;
   peer.on('open', () => {
     if (opened) return; opened = true;
-    if (owner) { net.state.vip = [...savedVip]; const room = peerRoom(peer, true, MAIN_ID); wireRoom(room); if (!net.adminTimer) net.adminTimer = setInterval(broadcastState, 3000); toast('Deine Welt läuft. Deine Freunde öffnen einfach denselben Link.', '#ffb347'); }
+    if (owner) { net.state.vip = [...savedVip]; try { net.state.jt = cleanJT(JSON.parse(localStorage.getItem('inc-jt') || '{}')); net.state.cops = JSON.parse(localStorage.getItem('inc-cops') || '[]').filter(x => typeof x === 'string'); net.state.jail = Object.keys(net.state.jt); } catch (e) { } const room = peerRoom(peer, true, MAIN_ID); wireRoom(room); if (!net.adminTimer) net.adminTimer = setInterval(broadcastState, 3000); toast('Deine Welt läuft. Deine Freunde öffnen einfach denselben Link.', '#ffb347'); }
     else { join(); setInterval(() => { if (!net.kicked && peer.open && (!net.room || !net.connected)) join(); }, 15000); }
     updateNetUI();
   });
@@ -3684,10 +3818,11 @@ function peerRoom(peer, isHost, hostId) {
     peer.on('connection', conn => {
       conn.on('open', () => { if (L.conns.size >= MAX_PLAYERS - 1) { conn.send({ t: 'full', max: MAX_PLAYERS }); setTimeout(() => conn.close(), 600); return; } L.conns.set(conn.peer, conn); L.peers.set(conn.peer, {}); conn.send({ t: 'hello', peers: [[L.me, L.mine], ...[...L.peers].filter(([id]) => id !== conn.peer)] }); bcast({ t: 'join', id: conn.peer }, conn.peer); fire([P(conn.peer)]); });
       conn.on('data', m => { if (okObj(m) && m.t === 'pres' && okObj(m.p) && typeof m.p.nick === 'string' && L.banned.has(m.p.nick)) { conn.send({ t: 'ev', topic: 'admin.state', data: { kick: [conn.peer] }, from: L.me }); setTimeout(() => conn.close(), 800); return; }
-        if (okObj(m) && m.t === 'chat' && typeof m.x === 'string') { const now = Date.now(); if (now - (L.chatT[conn.peer] || 0) < 700) return; L.chatT[conn.peer] = now; const pr = L.peers.get(conn.peer) || {}; const msg = { t: 'chatm', id: conn.peer, n: String(pr.nick || 'Spieler').slice(0, 24), x: m.x.slice(0, 200) }; bcast(msg, conn.peer); deliver('chat', msg, conn.peer); return; }
+        if (okObj(m) && m.t === 'chat' && typeof m.x === 'string') { const now = Date.now(); if (now - (L.chatT[conn.peer] || 0) < 700) return; L.chatT[conn.peer] = now; const pr = L.peers.get(conn.peer) || {}; const bad = isInsult(m.x); const msg = { t: 'chatm', id: conn.peer, n: String(pr.nick || 'Spieler').slice(0, 24), x: bad ? censor(m.x.slice(0, 200)) : m.x.slice(0, 200) }; if (bad) setTimeout(() => insultStrike(conn.peer, pr, (x) => { const sm = { t: 'chatm', id: L.me, n: '🚔 Polizei', x }; bcast(sm); deliver('chat', sm, L.me); }), 50); bcast(msg, conn.peer); deliver('chat', msg, conn.peer); return; }
         if (okObj(m) && m.t === 'fx' && okObj(m.d)) { const now = Date.now(); if (now - (L.fxT[conn.peer] || 0) < 300) return; L.fxT[conn.peer] = now; if (m.d.k === 'dance' && !L.admins.has(conn.peer) && !(net.state.vip || []).includes('u:' + String(L.peers.get(conn.peer)?.s?.u || '').slice(0, 16))) return; const pr = L.peers.get(conn.peer) || {}; const d = { ...m.d, n: String(pr.nick || 'Spieler').slice(0, 24) }; if (JSON.stringify(d).length > 600) return; bcast({ t: 'fxm', d }, conn.peer); deliver('fx', d, conn.peer); return; }
         if (okObj(m) && m.t === 'vipbuy') { const u = L.peers.get(conn.peer)?.s?.u; if (typeof u === 'string' && u) { const key = 'u:' + u.slice(0, 16), v = net.state.vip ||= []; if (!v.includes(key)) { v.push(key); broadcastState(); renderAdmin(); toast(`⭐ ${String(L.peers.get(conn.peer)?.nick || 'Ein Spieler').slice(0, 24)} hat sich VIP gekauft (10.000 €)`, '#ffd23f'); } } return; }
-        if (okObj(m) && m.t === 'auth') { const ok = !!net.hostCode && m.code === net.hostCode; if (ok) { L.admins.add(conn.peer); L.granted.delete(conn.peer); } conn.send({ t: ok ? 'authok' : 'authno' }); return; }
+        if (okObj(m) && m.t === 'copjail') { hostCopJail(conn.peer, L.peers.get(conn.peer), m); return; }
+        if (okObj(m) && m.t === 'auth') { const jk = 'u:' + String(L.peers.get(conn.peer)?.s?.u || '').slice(0, 16); if (net.state.jail.includes(jk) || net.state.jail.includes(conn.peer)) { conn.send({ t: 'authno' }); return; } const ok = !!net.hostCode && m.code === net.hostCode; if (ok) { L.admins.add(conn.peer); L.granted.delete(conn.peer); } conn.send({ t: ok ? 'authok' : 'authno' }); return; }
         if (okObj(m) && L.admins.has(conn.peer)) {
           if (m.t === 'emit' && typeof m.topic === 'string' && m.topic.startsWith('admin.')) { if (m.topic === 'admin.state' && okObj(m.data)) m.data = { ...m.data, kick: net.state.kick, ownOpen: !!net.state.ownOpen }; // code-admins cannot kick or open the owner island
             bcast({ t: 'ev', topic: m.topic, data: m.data, from: L.me }, conn.peer); deliver(m.topic, m.data, conn.peer); return; }
@@ -3729,6 +3864,7 @@ function peerRoom(peer, isHost, hostId) {
     peers: snap, connected: () => L.ok,
     kick(id) { if (!isHost) { if (L.isAdmin && L.host?.open) L.host.send({ t: 'kick', id }); return; } const pr = L.peers.get(id); if (pr && typeof pr.nick === 'string') L.banned.add(pr.nick); const c = L.conns.get(id); if (c) setTimeout(() => c.close(), 1500); },
     revokeAdmins() { for (const id of [...L.admins]) if (!L.granted.has(id)) { const c = L.conns.get(id); if (c?.open) c.send({ t: 'revoke' }); L.admins.delete(id); } },
+    copJail(k, mins, w) { if (isHost) return hostCopJail(null, null, { k, m: mins, w }); if (L.host?.open) L.host.send({ t: 'copjail', k, m: mins, w }); },
     chat(x) { x = String(x).slice(0, 200); if (isHost) bcast({ t: 'chatm', id: L.me, n: String(net.nick || 'Chef').slice(0, 24), x }); else if (L.host?.open) L.host.send({ t: 'chat', x }); else return false; return true; },
     vipBuy() { if (isHost || !L.host?.open) return false; L.host.send({ t: 'vipbuy' }); return true; },
     fx(d) { if (isHost) bcast({ t: 'fxm', d: { ...d, n: String(net.nick || 'Chef').slice(0, 24) } }); else if (L.host?.open) L.host.send({ t: 'fx', d }); },
@@ -3743,6 +3879,7 @@ function peerRoom(peer, isHost, hostId) {
 try { net.hostCode = localStorage.getItem('inc-admin-set') || ''; } catch (e) { net.hostCode = ''; }
 let codeOpen = false, codeBuf = '', codeBusy = false, codeMode = 'enter';
 function codePad(open, mode = 'enter') {
+  if (open && (net.jailed || player.loc === 'jail') && !net.admin) { toast('🚫 Im Bannraum kann man keinen PIN oder Code eingeben.', '#ff3d8b'); open = false; }
   codeOpen = open; codeMode = mode; codeBuf = ''; $('cpDots').textContent = '\u00a0';
   $('cpTitle').textContent = mode === 'set' ? 'Admin-Code erstellen' : mode === 'owner' ? 'Chef-Login' : 'Admin-Code';
   $('cpSub').textContent = mode === 'set' ? 'Tippe 4 bis 9 Zahlen für deine Spieler' : mode === 'owner' ? 'Nur für den Ersteller: deine Chef-PIN' : 'Tippe den Code vom Chef (Zahlen 1 bis 9)';
@@ -3752,7 +3889,7 @@ function codeKey(d) { if (codeBuf.length < 12) codeBuf += d; $('cpDots').textCon
 function codeDel() { codeBuf = codeBuf.slice(0, -1); $('cpDots').textContent = (codeMode === 'set' ? codeBuf : '•'.repeat(codeBuf.length)) || '\u00a0'; }
 const codeWrong = t => { $('cpSub').textContent = t; codeBuf = ''; $('cpDots').textContent = '\u00a0'; };
 async function submitAdminCode(c) {
-  if (codeBusy) return;
+  if (codeBusy) return; if ((net.jailed || player.loc === 'jail') && !net.admin) return codePad(false);
   if (codeMode === 'owner') return ownerLogin(c);
   if (codeMode === 'set') {
     if (!/^[1-9]{4,9}$/.test(c)) return codeWrong('Bitte 4 bis 9 Zahlen eintippen');
@@ -3844,26 +3981,28 @@ function updateNet(dt) {
 function applyAdminState(d) {
   if (!d || typeof d !== 'object') return;
   const st = { ownOpen: !!d.ownOpen, auto: !!d.auto, event: ['gold', 'neon', 'winter'].includes(d.event) ? d.event : null, es: Number.isFinite(+d.es) ? +d.es : 1, skin: SKINS[d.skin] ? d.skin : null, frozen: !!d.frozen, jail: Array.isArray(d.jail) ? d.jail.filter(x => typeof x === 'string') : [], kick: Array.isArray(d.kick) ? d.kick.filter(x => typeof x === 'string') : [], vip: Array.isArray(d.vip) ? d.vip.filter(x => typeof x === 'string').slice(0, 100) : [], tod: ['morning', 'day', 'sunset', 'night'].includes(d.tod) ? d.tod : null, weather: ['rain', 'clear'].includes(d.weather) ? d.weather : null };
-  const wasVip = isVip(), wasFrozen = net.state.frozen, oldSkin = net.state.skin; net.state = st; setEvent(st.event, st.es);
+  st.jt = cleanJT(d.jt); st.cops = Array.isArray(d.cops) ? d.cops.filter(x => typeof x === 'string').slice(0, 100) : [];
+  const wasVip = isVip(), wasFrozen = net.state.frozen, oldSkin = net.state.skin, wasCop = isCopMe(); net.state = st; if (isCopMe() !== wasCop) toast(isCopMe() ? '👮 Der Chef hat dich zur Polizei gemacht! Handy (N) → Polizei. Du darfst bis 24 Std. Knast geben.' : '👮 Du bist nicht mehr bei der Polizei.', '#5ab8ff'); setEvent(st.event, st.es);
   if (isVip() !== wasVip) { if (isVip()) { if (net.vipPending) { net.vipPending = false; stats.cash -= 10000; toast('⭐ VIP gekauft für 10.000 €! Handy (N) öffnen: Fliegen, VIP-Lounge und Tanzbombe.', '#ffd23f'); } else toast('⭐ Du bist jetzt VIP! Du hast die Tanzbombe: mit R auswählen, mit X werfen.', '#ffd23f'); } else { toast('Dein VIP wurde weggenommen.', '#ff6b6b'); if (!net.admin) { player.fly = false; player.vy = 0; if (player.loc === 'vip') { applyLocation('out'); player.pos.copy(shopDoors.bank.pos); } } } updateThrowHud(); renderPhone(); }
   if (!net.admin && st.skin !== oldSkin) toast(st.skin ? `Der Chef hat allen den Skin „${SKIN_NAMES[st.skin]}“ gegeben` : 'Ihr könnt eure Skins wieder selbst wählen');
   if (!net.admin && st.frozen !== wasFrozen) toast(st.frozen ? 'Der Chef hat alle eingefroren!' : 'Ihr seid wieder aufgetaut.', '#8ecae6');
   if (net.coAdmin && st.kick.some(isMe) && !net.kicked) { kickMe(); return; }
   if (net.admin) { if (adminOpen) renderAdmin(); updateNetUI(); return; }
-  const j = st.jail.some(isMe);
+  const je = myJailEntry(st), j = st.jail.some(isMe) && !(je && je.u && je.u <= Date.now());
+  net.jailInfo = j ? (je || { u: 0, w: '', by: 'chef' }) : null; saveLocalJail();
   if (j && !net.jailed) sendToJail(); else if (!j && net.jailed) releaseFromJail();
   if (st.kick.some(isMe) && !net.kicked) kickMe();
   updateNetUI();
 }
-function broadcastState() { if (net.admin && !net.coAdmin) try { localStorage.setItem('inc-vip', JSON.stringify(net.state.vip || [])); } catch (e) { } if (net.room && net.admin) net.room.emit('admin.state', { ...net.state, e: Date.now() }).catch(() => { }); }
+function broadcastState() { if (net.admin && !net.coAdmin) { expireJail(); try { localStorage.setItem('inc-vip', JSON.stringify(net.state.vip || [])); localStorage.setItem('inc-jt', JSON.stringify(net.state.jt || {})); localStorage.setItem('inc-cops', JSON.stringify(net.state.cops || [])); } catch (e) { } } if (net.room && net.admin) net.room.emit('admin.state', { ...net.state, e: Date.now() }).catch(() => { }); }
 function leaveCar() { const me = player; if (me.mode !== 'car') return; const c = cars[playerCarIdx]; c.vel.set(0, 0, 0); me.mode = 'foot'; me.pos.copy(c.pos).add(new V3(Math.cos(c.heading) * 2.4, 0, -Math.sin(c.heading) * 2.4)); me.yaw = c.heading; me.ch.root.visible = true; }
 function sendToJail() {
   net.jailed = true; action = null; closeMenu(); leaveCar(); player.fly = false;
   fade(() => { applyLocation('jail'); player.pos.copy(rooms.jail.spawn); player.y = 0; player.yaw = Math.PI; camYaw = player.yaw; });
-  toast('Der Chef hat dich in den Bannraum gesperrt!', '#ff3d8b');
+  const ji = net.jailInfo; toast(ji?.by === 'polizei' ? `🚔 Die Polizei hat dich festgenommen${ji.w ? ' (' + ji.w + ')' : ''}!` : ji?.by === 'auto' ? `🚔 Automatisch festgenommen: ${ji.w || 'Regelbruch'}!` : 'Der Chef hat dich in den Bannraum gesperrt!', '#ff3d8b');
 }
 function releaseFromJail() {
-  net.jailed = false;
+  net.jailed = false; net.jailInfo = null; saveLocalJail();
   fade(() => { applyLocation('out'); player.pos.copy(shopDoors.bank.pos).add(new V3(4, 0, -3)); player.y = .15; camYaw = player.yaw; });
   toast('Du bist wieder frei. Benimm dich!', '#7dffb0');
 }
@@ -3923,7 +4062,8 @@ function updateAutoEvents(dt) {
 // money slider: exponential, so a short drag goes from 10 € to a billion
 function slideMoney(t) { if (t <= 0) return 0; const v = Math.pow(10, t / 1000 * 9); const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 1)); return Math.round(v / p) * p; }
 function moneyToSlide(v) { return v <= 1 ? 0 : clamp(Math.log10(v) / 9 * 1000, 0, 1000); }
-const TP_SPOTS = { city: () => ['out', shopDoors.bank.pos.clone().add(new V3(4, 0, -3))], beach: () => ['out', new V3(SHORE - 8, 0, 30)], island: () => ['out', new V3(VILLA.x - 26, 0, 6)], park: () => ['out', new V3(780, 0, 0)], villa: () => ['villa', rooms.villa.spawn.clone()], spa: () => ['out', new V3(1085, 0, 390)], wald: () => ['out', new V3(804, 0, -250)], stage: () => ['out', new V3(STAGE.x - 20, 0, STAGE.z)], own: () => ownAccess() ? ['out', new V3(OWN.x0 + 10, 0, OWNC.z + 2)] : (toast('🔒 Die Privatinsel ist nur für den Owner.', '#ffb347'), null), vip: () => rooms.vip ? ['vip', rooms.vip.spawn.clone()] : null };
+const doorSpot = id => () => { const d = shopDoors[id]; return d ? ['out', d.pos.clone().addScaledVector(d.n, 5)] : null; };
+const TP_SPOTS = { autohaus: doorSpot('autohaus'), kino: doorSpot('kino'), wache: doorSpot('wache'), city: () => ['out', shopDoors.bank.pos.clone().add(new V3(4, 0, -3))], beach: () => ['out', new V3(SHORE - 8, 0, 30)], island: () => ['out', new V3(VILLA.x - 26, 0, 6)], park: () => ['out', new V3(780, 0, 0)], villa: () => ['villa', rooms.villa.spawn.clone()], spa: () => ['out', new V3(1085, 0, 390)], wald: () => ['out', new V3(804, 0, -250)], stage: () => ['out', new V3(STAGE.x - 20, 0, STAGE.z)], own: () => ownAccess() ? ['out', new V3(OWN.x0 + 10, 0, OWNC.z + 2)] : (toast('🔒 Die Privatinsel ist nur für den Owner.', '#ffb347'), null), vip: () => rooms.vip ? ['vip', rooms.vip.spawn.clone()] : null };
 function teleportSpot(k) {
   const t = TP_SPOTS[k]?.(); if (!t || net.jailed) return; const [loc, pos] = t; if (ride || mini) return toast('Erst die Fahrt oder das Spiel beenden.');
   leaveCar(); player.fly = false; action = null; closeMenu();
@@ -3947,7 +4087,9 @@ function renderPhone() {
   document.querySelector('[data-ptp="parkour"]').style.display = TP_SPOTS.parkour ? '' : 'none';
   document.querySelector('[data-ptp="own"]').style.display = ownAccess() ? '' : 'none';
   $('phFly').innerHTML = `🕊️<b>${player.fly ? 'Fliegen aus' : 'Fliegen an'}</b>`;
+  $('phCopBox').style.display = isCopMe() && !net.jailed ? '' : 'none';
 }
+$('phArrest').onclick = copArrestMenu; $('phCopSkin').onclick = () => { togglePhone(false); copSkinToggle(); };
 function phoneTp(k) {
   if (net.jailed) return toast('Im Bannraum geht das Handy nicht.', '#ff6b6b');
   if (frozenMe()) return toast('Du bist eingefroren.', '#9fd8ff');
@@ -4021,7 +4163,7 @@ function renderAdmin() {
   $('aStatus').textContent = net.peerMode ? (net.remotes.size ? `${net.remotes.size} Mitspieler online` : 'Schick den Einladungslink an deine Freunde.') : !net.room ? 'Mehrspieler nicht verbunden: Mitspieler müssen eingeladen und bei Claude angemeldet sein.' : net.remotes.size ? `${net.remotes.size} Mitspieler online` : 'Noch keine Mitspieler online.';
   const locName = l => ({ out: 'Straße', gym: 'Gym', disco: 'Disco', kiosk: 'Kiosk', bank: 'Bank', tanke: 'Tanke', jail: 'Bannraum' })[l] || '?';
   // rebuild the player rows only when something visible changed, so clicks are never lost
-  const sig = [...net.remotes.values()].map(r => [r.by || r.peer, r.name, r.pres.s?.l, r.pres.s?.m, net.state.jail.includes(r.by || r.peer), (net.state.vip || []).includes(vipKeyOf(r)), net.room?.isAdminPeer?.(r.peer)].join('|')).join(';');
+  const sig = [...net.remotes.values()].map(r => [r.by || r.peer, r.name, r.pres.s?.l, r.pres.s?.m, net.state.jail.includes(vipKeyOf(r)) || net.state.jail.includes(r.by || r.peer), (net.state.vip || []).includes(vipKeyOf(r)), (net.state.cops || []).includes(vipKeyOf(r)), Math.round((net.state.jt?.[vipKeyOf(r)]?.u || 0) / 6e4), net.room?.isAdminPeer?.(r.peer)].join('|')).join(';');
   if (sig === adminSig) return; adminSig = sig; el.textContent = '';
   for (const r of net.remotes.values()) {
     const k = r.by || r.peer; const row = document.createElement('div'); row.className = 'arow';
@@ -4029,7 +4171,7 @@ function renderAdmin() {
     const mk = (t, fn, cls) => { const bt = document.createElement('button'); bt.textContent = t; if (cls) bt.className = cls; bt.onclick = fn; return bt; };
     const mon = document.createElement('div'); mon.className = 'amon'; const sl = document.createElement('input'); sl.type = 'range'; sl.min = 0; sl.max = 1000; sl.value = 400; sl.className = 'aslide'; const mv = document.createElement('b'); const upd = () => mv.textContent = fmt(slideMoney(+sl.value)); sl.oninput = upd; upd();
     mon.append(sl, mv, mk('Geben', () => adminMoney(k, slideMoney(+sl.value))));
-    row.append(nm, mon, mk('Zu mir', () => adminTp(k)), mk((net.state.vip || []).includes(vipKeyOf(r)) ? 'VIP weg' : 'VIP geben', () => adminVip(vipKeyOf(r))), mk(net.state.jail.includes(k) ? 'Freilassen' : 'Bannraum', () => adminJail(k)), ...(net.coAdmin ? [] : [mk('Kicken', () => adminKick(k), 'warn')]), ...(!net.coAdmin && net.room?.grant ? [mk(net.room.isAdminPeer(r.peer) ? 'Admin weg' : 'Admin geben', () => adminGrant(r.peer))] : []));
+    row.append(nm, mon, mk('Zu mir', () => adminTp(k)), mk((net.state.vip || []).includes(vipKeyOf(r)) ? 'VIP weg' : 'VIP geben', () => adminVip(vipKeyOf(r))), ...jailCtl(r, mk), ...(net.coAdmin ? [] : [mk((net.state.cops || []).includes(vipKeyOf(r)) ? 'Polizei weg' : 'Polizei geben', () => adminCop(vipKeyOf(r)))]), ...(net.coAdmin ? [] : [mk('Kicken', () => adminKick(k), 'warn')]), ...(!net.coAdmin && net.room?.grant ? [mk(net.room.isAdminPeer(r.peer) ? 'Admin weg' : 'Admin geben', () => adminGrant(r.peer))] : []));
     el.append(row);
   }
 }
@@ -4836,7 +4978,7 @@ function step(dt) {
   updateConsume(dt); updateOwner(dt); updateSpa(dt); updateFood(dt); updateDealer(dt); updateSites(dt); updatePuffs(dt); puffCheck(me.ch);
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
   if (!net.state.frozen) { updatePeds(dt); for (const n of roomNPCs) n.mixer.update(dt); }
-  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateWald(dt); updateTVStation(dt); updateKino(dt); updateTalk(dt); updateRp(dt); updateStage(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
+  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateWald(dt); updateTVStation(dt); updateKino(dt); updateWache(dt); updateTalk(dt); updateRp(dt); updateStage(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
   if (!!SKINS[mySkin()]?.suit !== !!me.ch.suit && (REAL.m.length + REAL.f.length)) rebuildPlayer();
   player.ch.setLook(mySkin(), frozenMe()); player.ch.setScarf(myScarf && hasScarf()); setAccOn(player.ch, accStr());
   if (coins.length) { const p = me.mode === 'car' ? pc.pos : me.pos; const t2 = performance.now() / 1000;
@@ -4898,6 +5040,7 @@ async function boot() {
   tvRooms();
   jobRoom();
   kinoRoom();
+  wacheRoom();
   buildJail();
   buildSea();
   buildFunPark();
@@ -4925,7 +5068,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { cop, startRowdy, traffic, updateCops, kino, kinoNow, kinoMenu, sitDown, seats, FILMS, stage, stageShow, berlinNow, STAGE, talkTo, nearestPed, rpStart, rpStop, get rp() { return rp; }, jobMenu, findInteract, peds, watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { renderPhone, codePad, setJail, freeJail, jailTick, isInsult, censor, insultStrike, adminCop, hostCopJail, MY_KEY, wache, cop, startRowdy, traffic, updateCops, kino, kinoNow, kinoMenu, sitDown, seats, FILMS, stage, stageShow, berlinNow, STAGE, talkTo, nearestPed, rpStart, rpStop, get rp() { return rp; }, jobMenu, findInteract, peds, watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;

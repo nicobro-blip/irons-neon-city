@@ -159,6 +159,7 @@ body.touch #throwHud{bottom:auto;top:62px}
 #mini{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);display:none;pointer-events:auto;text-align:center}
 #miniTxt{font:20px "Russo One";padding:10px 18px}#miniQuit{margin-top:6px;font:15px "Russo One";border:0;border-radius:18px;padding:8px 16px;min-height:40px;background:#ff3d8b;color:#fff;cursor:pointer}
 body.aiming canvas#c{cursor:crosshair}
+.asel{background:#1a1626;color:#fff;border:1px solid #444;border-radius:6px;font:600 12px sans-serif;padding:3px;max-width:96px}.ajail{color:#ffd23f;font:600 12px sans-serif;align-self:center}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
@@ -209,11 +210,11 @@ body.aiming canvas#c{cursor:crosshair}
     <div id="phHome">
       <div class="ph-title">📱 Mein Handy</div>
       <div class="ph-sec">📍 Teleport</div>
-      <div class="ph-grid"><button data-ptp="city">🏙️<b>Stadt</b></button><button data-ptp="beach">🌊<b>Promenade</b></button><button data-ptp="island">🏝️<b>Insel</b></button><button data-ptp="own">🏝️<b>Privatinsel</b></button><button data-ptp="spa">♨️<b>Neon Lagune</b></button><button data-ptp="wald">🌳<b>Zauberwald</b></button><button data-ptp="stage">🎤<b>Neon Arena</b></button><button data-ptp="park">🎢<b>Freizeitpark</b></button><button data-ptp="parkour" class="ph-park">🏃<b>Parcours</b></button><button data-ptp="vip" class="ph-vip">⭐<b>VIP-Lounge</b></button></div>
+      <div class="ph-grid"><button data-ptp="city">🏙️<b>Stadt</b></button><button data-ptp="beach">🌊<b>Promenade</b></button><button data-ptp="island">🏝️<b>Insel</b></button><button data-ptp="own">🏝️<b>Privatinsel</b></button><button data-ptp="spa">♨️<b>Neon Lagune</b></button><button data-ptp="wald">🌳<b>Zauberwald</b></button><button data-ptp="stage">🎤<b>Neon Arena</b></button><button data-ptp="autohaus">🚗<b>Autohaus</b></button><button data-ptp="kino">🎬<b>Kino</b></button><button data-ptp="wache">🚓<b>Polizei</b></button><button data-ptp="park">🎢<b>Freizeitpark</b></button><button data-ptp="parkour" class="ph-park">🏃<b>Parcours</b></button><button data-ptp="vip" class="ph-vip">⭐<b>VIP-Lounge</b></button></div>
       <div class="ph-sec">📰 Apps</div>
       <div class="ph-grid"><button id="phPaper">📰<b>Zeitung</b></button></div>
       <div id="phBuyVip" style="display:none"><div class="ph-sec vip">⭐ VIP werden</div><button id="phVipBuy" class="ph-buy">⭐ VIP kaufen · 10.000 €</button><p class="ph-note">VIP heißt: Fliegen, VIP-Lounge mit Arcade-Automaten und Tanzbombe. Der Chef muss dafür online sein.</p></div>
-      <div id="phVipBox"><div class="ph-sec vip">⭐ VIP-Panel</div><div class="ph-grid"><button id="phFly">🕊️<b>Fliegen an</b></button><button id="phDance">💃<b>Tanzbombe</b></button></div><p class="ph-note">Fliegen: Leertaste hoch, Q runter, Shift schnell. Taste G schaltet um.</p></div>
+      <div id="phCopBox" style="display:none"><div class="ph-sec">👮 Polizei</div><div class="ph-grid"><button id="phArrest">🚔<b>Festnehmen</b></button><button id="phCopSkin">👮<b>Uniform</b></button></div><p class="ph-note">Polizei darf Störer bis 24 Std. in den Knast bringen.</p></div><div id="phVipBox"><div class="ph-sec vip">⭐ VIP-Panel</div><div class="ph-grid"><button id="phFly">🕊️<b>Fliegen an</b></button><button id="phDance">💃<b>Tanzbombe</b></button></div><p class="ph-note">Fliegen: Leertaste hoch, Q runter, Shift schnell. Taste G schaltet um.</p></div>
     </div>
     <div id="phPaperView" style="display:none"><button id="phBack">‹ Zurück</button><div id="paper"></div></div>
   </div>
