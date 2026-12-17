@@ -28,7 +28,8 @@ const CAR_ROT = 0, CHAR_ROT = 0, BLD_ROT = 0;
 
 // graphics quality: low (fast), mid, ultra. Chosen on the start screen or with the ⚙ button.
 const QUAL = { low: { name: 'Niedrig', pr: 1, sh: 0, post: false, ao: false, photo: false, rain: 1200, pl: 0, peds: 16, traffic: 6, cull: 55 }, mid: { name: 'Mittel', pr: 1.25, sh: 2048, post: true, ao: false, photo: true, rain: 4000, pl: 2, peds: 24, traffic: 9, cull: 75 }, ultra: { name: 'Ultra', pr: 2, sh: 4096, post: true, ao: true, photo: true, rain: 9000, pl: 4, peds: 32, traffic: 10, cull: 110 } };
-let qName = 'mid'; try { qName = localStorage.getItem('inc-quality') || 'mid'; } catch (e) { } if (!QUAL[qName]) qName = 'mid';
+const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && innerWidth < 1100);
+let qName = IS_MOBILE ? 'low' : 'mid'; try { qName = localStorage.getItem('inc-quality') || qName; } catch (e) { } if (!QUAL[qName]) qName = 'mid';
 const Q = { ...QUAL[qName] }; if (window.claude) Q.photo = false; // the claude.ai copy ships without the photo textures and the sports car
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: !Q.post, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, Q.pr));
@@ -37,7 +38,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.62;
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 900);
+const camera = new THREE.PerspectiveCamera(62, 1, 0.3, Q.sh ? 900 : 620);
 let composer = null, bloom = null, gtao = null, grade = null;
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); } }
 const GradeShader = { uniforms: { tDiffuse: { value: null }, uSat: { value: 1.08 }, uCon: { value: 1.06 }, uVig: { value: .32 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uTime: { value: 0 }, uGrain: { value: .025 } },
@@ -2465,7 +2466,7 @@ function makeCar(key, color, x, z, heading) {
   const kind = ['pickup', 'sports', 'kart'].includes(key) ? key : 'sedan'; const m = buildCarModel(kind, color); m.rotation.y = CAR_ROT; g.add(m);
   const wheels = {}; ['wheel-front-left', 'wheel-front-right', 'wheel-back-left', 'wheel-back-right'].forEach(n => { const w = m.getObjectByName(n); if (w) { w.rotation.order = 'YXZ'; wheels[n] = w; } });
   const c = { g, model: m, wheels, pos: new V3(x, 0, z), vel: new V3(), heading, yawRate: 0, steer: 0, spin: 0, fuel: 40, y: 0, drift: 0, key, color, kind, tune: {} };
-  g.position.copy(c.pos); g.rotation.y = heading; cars.push(c); return c;
+  addBlob(g, kind === 'pickup' ? 3.4 : 2.6, kind === 'pickup' ? 7.4 : 5.4, .05); g.position.copy(c.pos); g.rotation.y = heading; cars.push(c); return c;
 }
 let playerCarIdx = 0;
 const traffic = [];
@@ -3602,7 +3603,7 @@ function makeTag(text) {
 }
 function ensureRemoteCar(r, color, pk, cm, tu) {
   const kind = pk ? 'pickup' : CAR_SHOP[cm] ? cm : 'sports', t2 = typeof tu === 'string' ? tu.slice(0, 7) : ''; const key = color + kind + t2; if (r.car.key === key) return; r.car.key = key;
-  r.car.tune = tuneFromStr(t2); r.car.g.clear(); r.car.model = null; setCarModel(r.car, kind, color || '#888'); r.car.spin = 0;
+  r.car.tune = tuneFromStr(t2); r.car.g.clear(); r.car.model = null; setCarModel(r.car, kind, color || '#888'); addBlob(r.car.g, kind === 'pickup' ? 3.4 : 2.6, kind === 'pickup' ? 7.4 : 5.4, .05); r.car.spin = 0;
 }
 function updateNet(dt) {
   // remote players: smooth towards their latest presence
@@ -4502,7 +4503,10 @@ const clock = new THREE.Clock(); let interestT = 0, energyT = 0;
 
 // ---------------------------------------------------------------- performance: character culling, shadow diet, fps meter, auto quality
 const allChars = new Set();
-function regChar(ch) { ch.cullKids = [...ch.root.children]; allChars.add(ch); return ch; }
+let blobTex = null; const blobMat = () => (blobTex ||= canvasTex(64, 64, (g, w, h) => { const gr = g.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(.6, 'rgba(0,0,0,.3)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }), BLOB_M ||= new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+let BLOB_M = null; const BLOB_G = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+function addBlob(parent, w, d, y = .03) { if (Q.sh) return null; const b = new THREE.Mesh(BLOB_G, blobMat()); b.scale.set(w, 1, d); b.position.y = y; b.renderOrder = 1; parent.add(b); return b; } // classic mobile-style soft blob shadow on low quality
+function regChar(ch) { addBlob(ch.root, 1.1, 1.1); ch.cullKids = [...ch.root.children]; allChars.add(ch); return ch; }
 const _frus = new THREE.Frustum(), _pm2 = new THREE.Matrix4(), _cs = new THREE.Sphere();
 function cullChars() {
   camera.updateMatrixWorld(); _pm2.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _frus.setFromProjectionMatrix(_pm2);
