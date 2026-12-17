@@ -806,7 +806,7 @@ function shelves(r, x, z, rot, len) {
 // ---------------------------------------------------------------- sea, bridge, island villa, winter
 const SHORE = 262, WATER_Y = -2.4, BR_END = 652, ISL = { x0: 652, x1: 952, z0: -150, z1: 150 }, VILLA = new V3(748, 0, 0);
 const onBridge = (x, z) => x >= SHORE - 1 && x <= BR_END + 1 && Math.abs(z) < 9.2;
-const onIsland = (x, z) => (x >= ISL.x0 && x <= ISL.x1 && z >= ISL.z0 && z <= ISL.z1) || inOwn(x, z) || inWald(x, z) || (x >= SPA.x0 && x <= SPA.x1 && z >= SPA.z0 && z <= SPA.z1);
+const onIsland = (x, z) => (x >= ISL.x0 && x <= ISL.x1 && z >= ISL.z0 && z <= ISL.z1) || inOwn(x, z) || inNci(x, z) || inWald(x, z) || (x >= SPA.x0 && x <= SPA.x1 && z >= SPA.z0 && z <= SPA.z1);
 const isWinter = () => curEvent === 'winter';
 function waterAt(x, z) { return x > SHORE && !onBridge(x, z) && !onIsland(x, z) && !onWalkway(x, z); }
 const wetMats = []; // ground that gets wet and shiny in the rain
@@ -860,7 +860,7 @@ function drawTV(t) {
 function updateTV() {
   if (player.loc !== 'disco' && player.loc !== 'jail') beatPulse *= .86;
   const here = player.loc === 'villa', t = Date.now() / 1000; // shared "live" clock: everyone sees the same show
-  music.on = player.loc === 'disco' || player.loc === 'jail' || (tv.on && here); const si = Math.floor(t / 45) % TV_SHOWS.length;
+  music.on = player.loc === 'disco' || player.loc === 'jail' || player.loc === 'nci_club' || (tv.on && here); const si = Math.floor(t / 45) % TV_SHOWS.length;
   music.vocal = tv.on && here && TV_SHOWS[si].kind === 'sing';
   if (tv.on && here && si !== tv.show) { tv.show = si; music.song = si % SONGS.length; }
   if (here && performance.now() - tv.last > 66) { tv.last = performance.now(); drawTV(t); }
@@ -888,7 +888,7 @@ function seaShader(m, waves) {
     ` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       {
         vec2 p = vWp.xz;
-        float dIsl = min(min(rectD(p, vec4(${ISL.x0}., ${ISL.z0}., ${ISL.x1}., ${ISL.z1}.)), rectD(p, vec4(${OWN.x0}., ${OWN.z0}., ${OWN.x1}., ${OWN.z1}.))), rectD(p, vec4(${SPA.x0}., ${SPA.z0}., ${SPA.x1}., ${SPA.z1}.)));
+        float dIsl = min(min(rectD(p, vec4(${ISL.x0}., ${ISL.z0}., ${ISL.x1}., ${ISL.z1}.)), rectD(p, vec4(${OWN.x0}., ${OWN.z0}., ${OWN.x1}., ${OWN.z1}.))), min(rectD(p, vec4(${SPA.x0}., ${SPA.z0}., ${SPA.x1}., ${SPA.z1}.)), rectD(p, vec4(${NCI.x0}., ${NCI.z0}., ${NCI.x1}., ${NCI.z1}.))));
         float dShore = p.x - ${SHORE}.;
         float shallow = 1.0 - smoothstep(0.0, 38.0, dIsl);
         float dirty = smoothstep(150.0, 25.0, dShore) * (1.0 - shallow) * (.75 + .25 * vn(p * .05 + uTime * .01));
@@ -2981,6 +2981,7 @@ function cityNews() {
   L.push(`${net.online || 1} ${(net.online || 1) === 1 ? 'Mensch ist' : 'Menschen sind'} gerade in Neon City unterwegs.`);
   if (curEvent === 'gold') L.push('Goldene Stunde: Die ganze Stadt glänzt heute golden!'); if (curEvent === 'neon') L.push('Neon-Nacht! Die Stadt leuchtet in allen Farben.'); if (curEvent === 'winter') L.push('Winter-Wonderland: Schnee in Neon City – Schneeballschlacht erlaubt!');
   if (cop.lastNews) L.push(cop.lastNews);
+  L.push('Neon City Iron: Das neue Viertel mit Strand, Palmen und 12 Läden lockt Besucher über die Brücke.');
   if (net.state.ownOpen) L.push('Sensation: Der Owner hat seine Privatinsel für Gäste geöffnet!');
   L.push(spaOpen() ? 'Die Spa-Insel „Neon Lagune“ hat geöffnet – Eintritt 50 €.' : 'Die Neon Lagune hat gerade geschlossen und öffnet um 10 Uhr.');
   L.push(...['Iron Kart Sport 3000: Der neue Hypercar-Star bei IRON MOTORS sorgt für Staunen.', 'Im Zauberwald wurden wieder leuchtende Lumis gesichtet.', 'IRON STYLE: Neue Sommer-Kollektion „Palmenküste“ eingetroffen.', 'Neon Burger meldet Rekord: 10.000 Neon Classics in einer Woche.', 'Iron Döner: „Mit alles“ bleibt das beliebteste Wort der Stadt.', 'Stadtbank: Zinsen bleiben stabil, Bürger sparen fleißig.', 'Der Freizeitpark meldet lange Schlangen an der Achterbahn.', 'Hafenbar bekommt neue Cocktail-Karte.']);
@@ -3426,8 +3427,9 @@ function wacheRoom() {
     ...(isCopMe() || net.admin ? [['👮 Uniform an/aus', 0, copSkinToggle], ['🚔 Jemanden festnehmen', 0, () => setTimeout(copArrestMenu, 60)]] : []),
   ]) });
   // patrol car parked outside
-  const d = shopDoors.wache; if (d) { const pc = makePoliceCar(); pc.g.visible = true; const sd = new V3(d.n.z, 0, -d.n.x); pc.pos.copy(d.pos).addScaledVector(d.n, 7).addScaledVector(sd, 6); pc.heading = Math.atan2(sd.x, sd.z); pc.parked = true; }
+  lateCarFns.push(() => { const d = shopDoors.wache; if (!d) return; const pc = makePoliceCar(); pc.g.visible = true; const sd = new V3(d.n.z, 0, -d.n.x); pc.pos.copy(d.pos).addScaledVector(d.n, 7).addScaledVector(sd, 6); pc.heading = Math.atan2(sd.x, sd.z); pc.parked = true; });
 }
+const lateCarFns = []; // cars that must be created after the player's own car (cars[0])
 function updateWache(dt) {
   const now = performance.now();
   if (player.loc === 'wache' && wache.g && now - wache.last > 1000) { wache.last = now; drawJailBoard(wache.g, 640, 380); wache.tex.needsUpdate = true; }
@@ -3436,6 +3438,138 @@ function updateWache(dt) {
     jr.tiles.instanceColor.needsUpdate = true; jr.ball.rotation.y += dt * .8; jr.beams.forEach((b, k) => { b.rotation.z = Math.sin(tt * 1.3 + k) * .6; b.rotation.x = Math.cos(tt * .9 + k * 2) * .4; });
     if (now - (jr.lastT || 0) > 1000) { jr.lastT = now; const g = jr.tg, W = 512, H = 256; g.fillStyle = '#12040a'; g.fillRect(0, 0, W, H); g.fillStyle = '#ff3d8b'; g.font = 'bold 30px "Russo One", Impact'; g.textAlign = 'center'; g.fillText(net.jailed ? 'DEINE ZEIT' : 'KNAST-DISCO', W / 2, 52);
       const ji = net.jailInfo; g.fillStyle = '#fff'; g.font = 'bold 58px "Russo One", Impact'; g.fillText(net.jailed ? (ji?.u ? fmtLeft(ji.u - Date.now()) : 'FÜR IMMER') : `${net.state.jail.length} drin`, W / 2, 140); g.fillStyle = '#ffb3cf'; g.font = '600 22px sans-serif'; g.fillText(net.jailed ? (ji?.w ? 'Grund: ' + ji.w : 'Warte auf den Chef') : 'Admin-Ansicht', W / 2, 200); jr.tt.needsUpdate = true; } }
+}
+
+// ---------------------------------------------------------------- NEON CITY IRON: pastel art-deco district on its own island east of the fun park, 12 small shops, every building can be entered
+const NCI = { x0: 1040, x1: 1440, z0: -200, z1: 200 }, NCI_BR = { x0: 950, x1: 1042, z0: -7, z1: 7 };
+const inNci = (x, z, m = 0) => x >= NCI.x0 - m && x <= NCI.x1 + m && z >= NCI.z0 - m && z <= NCI.z1 + m;
+WALKWAYS.push(NCI_BR);
+const NCI_PAST = ['#ffc8dd', '#bde0fe', '#caffbf', '#ffd6a5', '#e0c3fc', '#a0f0ed', '#fdffb6', '#ffb3c6', '#c1f0d8', '#ffe1c6', '#d7e3fc', '#f9c6ff'], NCI_NEON = ['#ff3d8b', '#19e3ff', '#ffd23f', '#7dffb0', '#b66bff', '#ff7a45'];
+// [id, name, sub, kind, welcome]
+const NCI_SHOPS = [
+  ['nci_eis', 'NEON EIS', 'Eiscafé · Softeis · Shakes', 'eis', '🍦 Willkommen im NEON EIS – heute mit Mango-Sorbet!'],
+  ['nci_surf', 'PALMEN SURF', 'Surf · Strand · Sonne', 'surf', '🏄 PALMEN SURF – das Meer wartet!'],
+  ['nci_records', 'RETRO RECORDS', 'Platten · Kassetten · Synth', 'records', '📼 RETRO RECORDS – hör mal rein!'],
+  ['nci_pizza', 'PIZZA IRON', 'Steinofen · bis spät', 'pizza', '🍕 PIZZA IRON – frisch aus dem Steinofen!'],
+  ['nci_hotel', 'HOTEL IRON PALACE', 'Hotel · Lobby-Bar', 'hotel', '🏨 Willkommen im HOTEL IRON PALACE!'],
+  ['nci_club', 'CLUB FLAMINGO', 'Tanzen · Drinks · Neon', 'club', '🦩 CLUB FLAMINGO – heute Synthwave-Nacht!'],
+  ['nci_cafe', 'SUNSET CAFÉ', 'Kaffee · Kuchen · Meerblick', 'cafe', '☕ SUNSET CAFÉ – Platz nehmen und genießen!'],
+  ['nci_salon', 'SALON FLAMINGO', 'Friseur · Bart · Style', 'salon', '💇 SALON FLAMINGO – neuer Look gefällig?'],
+  ['nci_juwel', 'JUWELIER DIAMANT', 'Gold · Uhren · Ketten', 'juwel', '💎 JUWELIER DIAMANT – alles glänzt hier!'],
+  ['nci_elektro', 'ELEKTRO NEON', 'TV · Handys · Konsolen', 'elektro', '📺 ELEKTRO NEON – die neueste Technik!'],
+  ['nci_tattoo', 'INK IRON', 'Tattoo · Piercing', 'tattoo', '🖋️ INK IRON – Kunst auf der Haut!'],
+  ['nci_kiosk', 'KIOSK OCEAN', '24/7 · Drinks · Snacks', 'kiosk', '🥤 KIOSK OCEAN – immer offen!'],
+];
+for (const [id, , , , w] of NCI_SHOPS) SHOP_WELCOME[id] = w;
+const nci = { g: null, walkers: [], club: null };
+function nciBuilding(g, def, k, cx, cz, n, W, D, H) {
+  const [id, name, sub] = def, wallC = NCI_PAST[k % NCI_PAST.length], neon = NCI_NEON[k % NCI_NEON.length], b = new THREE.Group(); b.position.set(cx, 0, cz); b.rotation.y = Math.atan2(n.x, n.z); g.add(b);
+  const wall = mat(wallC, { roughness: .8 }), white = mat('#fbf8f2', { roughness: .6 }), glass = new THREE.MeshStandardMaterial({ color: '#1d3a4c', roughness: .08, metalness: .7, emissive: '#0b2030' }), neonM = new THREE.MeshStandardMaterial({ color: neon, emissive: neon, emissiveIntensity: 2.2 });
+  box(W, H, D, wall, 0, H / 2, 0, b); box(W + .5, .7, D + .5, white, 0, H + .35, 0, b);
+  for (const s of [-1, 1]) { cyl(2.1, 2.1, H + 1.6, white, s * (W / 2 - .4), (H + 1.6) / 2, D / 2 - 1.4, b, 20); cyl(2.2, 2.2, .35, neonM, s * (W / 2 - .4), H + 1.75, D / 2 - 1.4, b, 20); }
+  for (let y = 3.9; y < H - 1; y += 3.6) box(W - 3, .3, .3, white, 0, y, D / 2 + .12, b); // art-deco bands
+  for (let fl = 1; fl * 3.6 + 2.4 < H; fl++) for (let x = -W / 2 + 4; x <= W / 2 - 4; x += 3.4) { box(2.1, 2, .14, glass, x, fl * 3.6 + 2.1, D / 2 + .06, b); box(2.4, .16, .3, white, x, fl * 3.6 + 1, D / 2 + .15, b); }
+  const sw = (W - 9) / 2; if (sw > 1) for (const s of [-1, 1]) box(sw, 2.6, .15, glass, s * (2.4 + sw / 2), 1.7, D / 2 + .06, b);
+  box(3.4, 3.4, .2, mat('#2b2b2b'), 0, 1.7, D / 2 + .05, b); box(2.8, 3, .25, new THREE.MeshStandardMaterial({ color: '#9fd8ff', roughness: .1, metalness: .4, emissive: '#2a4a60' }), 0, 1.6, D / 2 + .08, b);
+  const aw = box(Math.min(W - 6, 12), .22, 2.3, mat(neon), 0, 3.55, D / 2 + 1.15, b); aw.rotation.x = .16;
+  const sm = new THREE.MeshStandardMaterial({ map: signTex(name, sub, '#140a1e', neon, true), emissive: '#fff', emissiveIntensity: .95 }); sm.emissiveMap = sm.map; const sg = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(W - 6, 15), Math.min(W - 6, 15) / 4), sm); sg.position.set(0, 4.9, D / 2 + .3); b.add(sg);
+  box(W - 4.4, .22, .22, neonM, 0, H - .25, D / 2 + .18, b); box(.22, H - 4.8, .22, neonM, -W / 2 + 2.3, H / 2 + 2, D / 2 + .7, b); box(.22, H - 4.8, .22, neonM, W / 2 - 2.3, H / 2 + 2, D / 2 + .7, b);
+  const hx = n.x ? D / 2 : W / 2 + 1.7, hz = n.x ? W / 2 + 1.7 : D / 2; addBoxC('out', cx, cz, hx, hz);
+  const door = new V3(cx, 0, cz).addScaledVector(n, D / 2 + 2.2); shopDoors[id] = { pos: door, n: n.clone() };
+  interacts.push({ loc: 'out', door: true, dr: 2.1, dir: n.clone().negate(), pos: door, r: 2.6, label: `${name} betreten`, fn: () => enterShop(id) });
+}
+function buildNci() {
+  const g = new THREE.Group(); g.name = 'nci'; scene.add(g); nci.g = g;
+  const iw = NCI.x1 - NCI.x0, idp = NCI.z1 - NCI.z0, cx = (NCI.x0 + NCI.x1) / 2;
+  box(iw, 10, idp, mat('#e9d6a6', { roughness: 1 }), cx, -5.02, 0, g);
+  const shelf = new THREE.Mesh(new THREE.PlaneGeometry(iw + 60, idp + 60), new THREE.MeshStandardMaterial({ color: '#5fd0c9', roughness: .9, transparent: true, opacity: .45, depthWrite: false })); shelf.rotation.x = -Math.PI / 2; shelf.position.set(cx, WATER_Y + .02, 0); shelf.renderOrder = 1; g.add(shelf);
+  const P = (x0, z0, x1, z1, m, y) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), m); p.rotation.x = -Math.PI / 2; p.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); p.receiveShadow = true; g.add(p); return p; };
+  const lawnM = new THREE.MeshStandardMaterial({ map: parkTex.clone(), roughness: 1 }); lawnM.map.repeat.set(20, 20); lawnM.map.needsUpdate = true; regGround(lawnM, snowTex);
+  const walkM = new THREE.MeshStandardMaterial({ color: '#f1e4d0', roughness: .9 }), roadM = new THREE.MeshStandardMaterial({ map: asphaltTex.clone(), roughness: .9, color: '#c9c3cf' }); roadM.map.repeat.set(30, 3); roadM.map.needsUpdate = true; wetMats.push(roadM); regGround(roadM, slushTex);
+  P(NCI.x0 + 4, NCI.z0 + 4, 1380, NCI.z1 - 4, lawnM, .01);
+  P(NCI.x0, -13, 1392, 13, walkM, .02); P(NCI.x0, -7, 1392, 7, roadM, .04); // boulevard + sidewalks
+  for (const x of [1128, 1248]) { P(x - 12, NCI.z0 + 6, x + 12, NCI.z1 - 6, walkM, .021); P(x - 6, NCI.z0 + 6, x + 6, NCI.z1 - 6, roadM, .041); }
+  P(1374, NCI.z0 + 6, 1398, NCI.z1 - 6, walkM, .022); P(1380, NCI.z0 + 6, 1392, NCI.z1 - 6, roadM, .042); // beach road
+  const lineM = new THREE.MeshBasicMaterial({ color: '#fff7d6' }); for (let x = NCI.x0 + 4; x < 1376; x += 8) P(x, -.15, x + 4, .15, lineM, .05);
+  for (const x of [1116, 1140, 1236, 1260, 1368]) for (let k = 0; k < 5; k++) P(x - 1.6 + k * .8 - 1.6, -6.5, x - 1.6 + k * .8 - 1.2, 6.5, lineM, .051); // crosswalks
+  // beach + sea promenade
+  const sandM = mat('#f3e2b3', { roughness: 1 }); P(1398, NCI.z0 + 2, NCI.x1, NCI.z1 - 2, sandM, .015); regGround(sandM, snowTex);
+  for (let z = NCI.z0 + 14; z < NCI.z1 - 10; z += 26) { const t = new THREE.Group(); t.position.set(1418, 0, z); g.add(t); for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) cyl(.08, .08, 3, mat('#fff'), dx * .9, 1.5, dz * .9, t, 6); box(2.4, .15, 2.4, mat('#fff'), 0, 3, 0, t); box(2.2, 1.4, 2.2, mat(z % 52 ? '#ff7a45' : '#19c3ff'), 0, 3.8, 0, t); box(2.6, .2, 2.6, mat('#ffe14d'), 0, 4.6, 0, t); }
+  for (let z = NCI.z0 + 8; z < NCI.z1; z += 9) { const u = cyl(.05, .05, 2.4, mat('#ddd'), 1430, 1.2, z + 3, g, 6); const c = new THREE.Mesh(new THREE.ConeGeometry(1.6, .6, 10), mat(NCI_NEON[(z / 9 | 0) % NCI_NEON.length])); c.position.set(1430, 2.5, z + 3); g.add(c); }
+  // palms everywhere
+  const palm = (x, z, h) => { const p = makePalm(h || 7 + rnd() * 4); p.position.set(x, 0, z); g.add(p); addBoxC('out', x, z, .4, .4); };
+  for (let x = NCI.x0 + 10; x < 1380; x += 14) for (const z of [-11, 11]) if (![1128, 1248].some(c => Math.abs(x - c) < 14)) palm(x, z, 8 + rnd() * 3);
+  for (let z = NCI.z0 + 10; z < NCI.z1 - 6; z += 13) { palm(1396, z, 9 + rnd() * 3); if (Math.abs(z) > 16) for (const x of [1116, 1140, 1236, 1260]) palm(x, z); }
+  // entry gate over the boulevard
+  { const gx = NCI.x0 + 8, gm = mat('#fbf8f2'), nm = new THREE.MeshStandardMaterial({ color: '#ff3d8b', emissive: '#ff3d8b', emissiveIntensity: 2 }); for (const s of [-1, 1]) { cyl(1, 1.2, 11, gm, gx, 5.5, s * 10, g, 16); cyl(1.25, 1.25, .4, nm, gx, 11.2, s * 10, g, 16); addBoxC('out', gx, s * 10, 1.2, 1.2); }
+    box(1.4, 2.6, 22, gm, gx, 12, 0, g); const sm = new THREE.MeshStandardMaterial({ map: signTex('NEON CITY IRON', 'Willkommen im Viertel', '#1a0a2a', '#ff3d8b', true), emissive: '#fff', emissiveIntensity: 1 }); sm.emissiveMap = sm.map;
+    for (const s of [-1, 1]) { const sg = new THREE.Mesh(new THREE.PlaneGeometry(18, 4.5), sm); sg.position.set(gx + s * .75, 12, 0); sg.rotation.y = s * Math.PI / 2; g.add(sg); } }
+  // bridge from the fun park island
+  { const br = NCI_BR, bx = (br.x0 + br.x1) / 2, bl = br.x1 - br.x0; box(bl, 1.2, 14, mat('#d9d2c4', { roughness: .8 }), bx, -.6, 0, g); P(br.x0, -5, br.x1, 5, roadM, .02);
+    for (let x = br.x0 + 6; x < br.x1; x += 14) { cyl(1, 1, 7, mat('#cfc6b8'), x, -3.8, 0, g, 10); for (const s of [-1, 1]) { const l = cyl(.08, .08, 5, mat('#333'), x, 2.5, s * 6.6, g, 6); box(.6, .3, .6, new THREE.MeshStandardMaterial({ color: '#ff9ecb', emissive: '#ff9ecb', emissiveIntensity: 2 }), x, 5.1, s * 6.6, g); } }
+    for (const s of [-1, 1]) { box(bl, 1, .3, mat('#fbf8f2'), bx, .5, s * 6.9, g); addBoxC('out', bx, s * 7.2, bl / 2, .3); } }
+  // buildings: 3 blocks along the boulevard, 2 per side
+  const blocks = [[1046, 1114], [1142, 1234], [1262, 1366]]; let k = 0;
+  for (const [xa, xb] of blocks) for (const side of [-1, 1]) { const W = Math.min(34, (xb - xa - 6) / 2), D = 20; for (const xc of [xa + 3 + W / 2, xb - 3 - W / 2]) { const def = NCI_SHOPS[k]; if (!def) continue; const H = 10 + ((k * 7) % 4) * 2.4 + (def[3] === 'hotel' ? 10 : 0); nciBuilding(g, def, k, xc, side * (13 + D / 2), new V3(0, 0, -side), W, D, H); k++; } }
+  // behind the shops: pools, parking, basketball court (open-air)
+  { const poolM = new THREE.MeshStandardMaterial({ color: '#2fd3e8', roughness: .05, metalness: .2, emissive: '#06404a' }); for (const [x, z] of [[1080, -70], [1300, 70]]) { box(18, .5, 10, white2(), x, .25, z, g); P(x - 8, z - 4, x + 8, z + 4, poolM, .52); addBoxC('out', x, z, 9, 5); for (let q = 0; q < 4; q++) { box(.9, .3, 2, mat(NCI_NEON[q]), x - 6 + q * 4, .3, z + 7.5, g); } } }
+  { const court = P(1180, 60, 1210, 80, mat('#e86a4a', { roughness: .8 }), .03); for (const s of [-1, 1]) { cyl(.12, .12, 3.6, mat('#eee'), 1195 + s * 14, 1.8, 70, g, 6); box(.1, 1, 1.6, mat('#fff'), 1195 + s * 13.8, 3.3, 70, g); } }
+  lateCarFns.push(() => { for (let q = 0; q < 6; q++) { const pc = makeCar(['a', 'b', 'c', 'd'][q % 4], NCI_PAST[q * 2 % NCI_PAST.length], 1170 + q * 7, -75, Math.PI / 2); pc.traffic = { parked: true }; } });
+  // strolling people
+  const loops = [[[1046, -15], [1114, -15], [1114, 15], [1046, 15]], [[1142, -15], [1234, -15], [1234, 15], [1142, 15]], [[1262, -15], [1366, -15], [1366, 15], [1262, 15]], [[1376, -150], [1376, 150]]];
+  for (let q = 0; q < (Q.photo ? 10 : 5); q++) { const L = loops[q % loops.length].map(([x, z]) => new V3(x, 0, z)); const n = makeCharacter(pick(['#ff9ecb', '#9ee8ff', '#ffe08a', '#c3a6ff', '#a6ffcf'])); n.play('walk'); roomNPCs.push(n); nci.walkers.push({ n, L, i: q % L.length, u: (q * .37) % 1 }); n.root.position.copy(L[0]); }
+}
+const white2 = () => mat('#fbf8f2', { roughness: .6 });
+function nciShopMenu(def) {
+  const [id, name, , kind] = def, C = (l, p, fn) => [l, p, fn, 'card'], eat = (k, n, it, fun, en) => () => consume(k, n, it, fun, en, 0, 'eat'), drink = (k, n, it, fun, en, alc = 0) => () => consume(k, n, it, fun, en, alc);
+  const fx = (t, fun) => () => { stats.fun = Math.min(100, stats.fun + fun); updateHUD(); toast(`${t} · Spaß +${fun}`, '#ff9ecb'); };
+  const M = {
+    eis: [C('🍦 Softeis Vanille', 2.5, eat('soft', 'Softeis', 'cup', 6, 8)), C('🥭 Mango-Sorbet', 3, eat('sorbet', 'Mango-Sorbet', 'cup', 7, 8)), C('🍓 Erdbeer-Becher XXL', 6, eat('becher', 'Erdbeer-Becher', 'cup', 10, 14)), C('🥤 Milchshake', 4, drink('shake2', 'Milchshake', 'cocktail', 6, 12))],
+    surf: [C('🏄 Surfbrett mieten (1 Std.)', 25, fx('🏄 Ab in die Wellen! Surf-Session am Strand', 18)), C('🕶️ Sonnenbrille „Neon Wave“', 40, fx('🕶️ Sieht gut aus!', 6)), C('🧴 Sonnencreme LSF 50', 6, fx('🧴 Gut geschützt in der Sonne', 2)), C('🩱 Strandtuch Palmen', 15, fx('🌴 Ab an den Strand!', 4))],
+    records: [C('📀 Platte „Neon Nights“', 18, fx('📀 Neue Platte für die Sammlung', 8)), C('📼 Kassette „Sunset Drive“', 9, fx('📼 Retro-Sound!', 6)), C('🎹 Synth ausprobieren', 0, fx('🎹 Du spielst ein paar Akkorde', 5))],
+    pizza: [C('🍕 Pizza Margherita', 8, eat('pizza', 'Pizza Margherita', 'burger', 8, 40)), C('🍕 Pizza Iron Spezial', 12, eat('pizza2', 'Pizza Iron Spezial', 'burger', 10, 50)), C('🥗 Insalata', 7, eat('salat', 'Insalata', 'fork', 5, 25)), C('🥤 Cola', 2, drink('cola', 'Cola', 'cola', 4, 10))],
+    hotel: [C('🛏️ Zimmer für eine Nacht (Energie voll)', 80, () => { stats.energy = 100; updateHUD(); toast('🛏️ Ausgeschlafen im Iron Palace – Energie voll!', '#ffd23f'); }), C('🥂 Lobby-Bar: Sekt', 6, drink('sekt', 'Sekt „Neon Perle“', 'sekt', 10, 0, .22)), C('🍸 Lobby-Bar: Cocktail', 8, drink('sunrise', 'Cocktail „Iron Sunrise“', 'cocktail', 12, 0, .2)), C('🍹 Virgin Colada', 5, drink('virgin', 'Virgin Colada', 'cocktail', 8, 8))],
+    club: [C('🍸 Flamingo-Cocktail', 8, drink('mojito', 'Flamingo-Cocktail', 'cocktail', 12, 0, .2)), C('🍺 Bier', 4, drink('beer', 'Bier „Hafenblond“', 'beer', 8, 0, .15)), C('🥤 Energy-Mate', 4, drink('mate', 'Energy-Mate', 'cola', 4, 20)), C('💧 Wasser', 1.5, drink('water', 'Wasser', 'beer', 2, 8))],
+    cafe: [C('☕ Cappuccino', 2.5, drink('cappu', 'Cappuccino', 'cup', 4, 15)), C('☕ Espresso', 1.5, drink('espresso', 'Espresso', 'cup', 3, 12)), C('🍰 Käsekuchen', 4, eat('kuchen', 'Käsekuchen', 'fork', 6, 20)), C('🥪 Sandwich', 4, eat('sandwich', 'Sandwich', 'burger', 3, 25))],
+    salon: [C('💇 Haare schneiden', 20, fx('💇 Frisch gestylt – sieht super aus!', 10)), C('🧔 Bart trimmen', 12, fx('🧔 Bart in Form!', 6)), C('🎨 Haare neon färben', 45, fx('🎨 Neon-Look – alle schauen hin!', 14))],
+    juwel: [C('⌚ Uhr „Iron Chrono“', 2500, fx('⌚ Edle Uhr gekauft', 20)), C('📿 Goldkette', 1200, fx('📿 Goldkette – Bling-Bling!', 16)), C('💍 Diamantring', 5000, fx('💍 Diamantring – wow!', 25))],
+    elektro: [C('📱 Neues Handy', 800, fx('📱 Neues Handy – schick!', 12)), C('🎮 Spielkonsole', 450, fx('🎮 Neue Konsole – Zocken!', 14)), C('📺 OLED-Fernseher', 1500, fx('📺 Riesiger Fernseher gekauft', 15)), C('🎧 Kopfhörer', 120, fx('🎧 Bester Sound!', 8))],
+    tattoo: [C('🖋️ Kleines Tattoo', 60, fx('🖋️ Neues Tattoo – sieht stark aus!', 12)), C('🐉 Großes Drachen-Tattoo', 300, fx('🐉 Drachen-Tattoo fertig – Respekt!', 22)), C('💎 Piercing', 35, fx('💎 Piercing gestochen', 8))],
+    kiosk: [...drinkItems(['cola', 'water', 'mate', 'beer'], false).map(x => [...x, 'card']), ...foodMenuItems(['chips', 'sandwich'], false).map(x => [...x, 'card'])],
+  };
+  openMenu(name, 'Neon City Iron', M[kind] || []);
+}
+function nciRooms() {
+  NCI_SHOPS.forEach((def, k) => {
+    const [id, name, , kind] = def, W = kind === 'hotel' || kind === 'club' ? 22 : 18, D = kind === 'hotel' || kind === 'club' ? 18 : 14, H = kind === 'hotel' ? 6 : 4.8, wallC = NCI_PAST[k % NCI_PAST.length], neon = NCI_NEON[k % NCI_NEON.length];
+    const floor = kind === 'club' ? mat('#120a1c', { roughness: .4 }) : mat(['#f4efe6', '#e8d9c4', '#d8e3ea', '#2a2230'][k % 4], { roughness: .5 });
+    const r = room(id, 28 + k, W, D, H, floor, new THREE.MeshStandardMaterial({ color: kind === 'club' ? '#2a1640' : wallC, side: THREE.BackSide, roughness: .9 }), kind === 'club' ? [[0, 4.5, 0, '#ff3d8b', 40], [-7, 4.5, -4, '#19e3ff', 30], [7, 4.5, -4, '#b66bff', 30]] : [[0, H - .4, 1, '#fff4e6', 22], [-W / 4, H - .4, -3, '#fff', 10], [W / 4, H - .4, -3, neon, 6]]); r.soft = kind === 'club' ? .12 : .24; if (kind === 'club') r.dark = true;
+    const neonM = new THREE.MeshStandardMaterial({ color: neon, emissive: neon, emissiveIntensity: 1.6 }); box(W - .2, .12, .12, neonM, 0, H - .3, -D / 2 + .1, r.g);
+    { const sg = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.3), new THREE.MeshBasicMaterial({ map: signTex(name, 'Neon City Iron', '#140a1e', neon, true), toneMapped: false })); sg.position.set(0, H - 1.3, -D / 2 + .06); r.g.add(sg); }
+    const counter = (x, z, w = 6) => { r.cpos = [x, z]; rb(r, w, 1.1, 1, mat('#1b1b22', { roughness: .4 }), x, .55, z); box(w + .1, .06, 1.1, mat(neon, { roughness: .3 }), x, 1.12, z, r.g); npcAt(r, x, z - 1.2, 0, 'idle', neon); };
+    const shelves = (z, cols) => { rb(r, W - 4, 2.6, .6, mat('#e9e4da'), 0, 1.3, z); const im = new THREE.InstancedMesh(new THREE.BoxGeometry(.35, .45, .3), new THREE.MeshStandardMaterial({ roughness: .5 }), 60), m4 = new THREE.Matrix4(), c = new THREE.Color(); for (let i = 0; i < 60; i++) { im.setMatrixAt(i, m4.makeTranslation(-W / 2 + 2.6 + (i % 20) * ((W - 5.2) / 19), .7 + Math.floor(i / 20) * .8, z + .32)); im.setColorAt(i, c.set(cols[i % cols.length])); } im.instanceMatrix.needsUpdate = true; r.g.add(im); };
+    const tables = (pts) => pts.forEach(([x, z]) => { cyl(.6, .6, .06, mat('#fbf8f2'), x, .78, z, r.g, 16); cyl(.07, .07, .78, mat('#999'), x, .39, z, r.g, 8); for (const s of [-1, 1]) { box(.45, .06, .45, mat(neon), x + s * 1.05, .46, z, r.g); const wp = at(r, x + s * 1.05, z); addSeat(id, wp.x, wp.z, s > 0 ? -Math.PI / 2 : Math.PI / 2, 'sit', 'Hinsetzen', .03); } addBoxC(id, r.base.x + x, r.base.z + z, .6, .6); });
+    const chairs = (xs, z) => xs.forEach(x => { box(.7, .1, .7, mat('#222'), x, .55, z, r.g); box(.7, .8, .1, mat('#222'), x, 1, z - .35, r.g); cyl(.08, .08, .5, mat('#aaa'), x, .25, z, r.g, 8); box(1.2, 1.6, .05, new THREE.MeshStandardMaterial({ color: '#cfe3f0', metalness: .9, roughness: .05 }), x, 1.8, -D / 2 + .1, r.g); const wp = at(r, x, z); addSeat(id, wp.x, wp.z, 0, 'sit', 'Platz nehmen', .1); });
+    const cases = (pts, item) => pts.forEach(([x, z]) => { rb(r, 2.2, 1, 1, mat('#2b2b33'), x, .5, z); box(2.2, .6, 1, new THREE.MeshStandardMaterial({ color: '#cfefff', transparent: true, opacity: .25, roughness: .05 }), x, 1.3, z, r.g); for (let q = -1; q <= 1; q++) { if (item === 'gold') { const t = new THREE.Mesh(new THREE.TorusGeometry(.12, .035, 8, 16), mat('#f1c84b', { metalness: 1, roughness: .2 })); t.position.set(x + q * .6, 1.15, z); t.rotation.x = Math.PI / 2; r.g.add(t); } else box(.45, .3, .05, new THREE.MeshStandardMaterial({ color: '#111', emissive: ['#19e3ff', '#ff3d8b', '#7dffb0'][q + 1], emissiveIntensity: .7 }), x + q * .65, 1.2, z, r.g); } });
+    const C = ['#ff3d8b', '#19e3ff', '#ffd23f', '#7dffb0', '#b66bff', '#ff7a45', '#ffffff'];
+    if (kind === 'eis') { counter(-3, -3.5); tables([[3, 0], [5.5, 3], [-4, 3]]); for (let q = 0; q < 8; q++) box(.5, .2, .4, mat(['#fff1c1', '#ffb3c6', '#c1f0d8', '#8b5a3c', '#ffe066', '#cdb4db', '#ff9f68', '#a0e7e5'][q]), -5.6 + q * .75, 1.2, -3.5, r.g); }
+    else if (kind === 'surf') { counter(-4, -3); for (let q = 0; q < 6; q++) { const sb = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8), mat(C[q % C.length], { roughness: .4 })); sb.scale.set(.32, 1.6, .06); sb.position.set(-1 + q * 1.3, 1.9, -D / 2 + .3); r.g.add(sb); } shelves(D / 2 - 3, C); }
+    else if (kind === 'records') { counter(5, -3.5, 4); for (let q = 0; q < 4; q++) { rb(r, 2.4, .9, 1, mat('#5a3d2b'), -6 + q * 3, .45, 1); for (let v = 0; v < 6; v++) box(.05, .5, .5, mat(C[(q + v) % C.length]), -6.8 + q * 3 + v * .3, 1.1, 1, r.g); } cyl(.35, .35, .05, mat('#111'), 5, 1.17, -3.5, r.g, 20); }
+    else if (kind === 'pizza') { counter(-3, -3.5); tables([[3, 0], [5.5, 3.5], [-4, 2.5], [0, 4]]); const ov = cyl(1.4, 1.6, 2.2, mat('#b5643c', { roughness: 1 }), 6, 1.1, -5.6, r.g, 16); box(1, .7, .1, new THREE.MeshStandardMaterial({ color: '#ff7a1a', emissive: '#ff5a00', emissiveIntensity: 1.5 }), 6, .9, -4.2, r.g); }
+    else if (kind === 'hotel') { counter(-5, -4, 7); for (const x of [3, 7]) { box(3, .45, 1.1, mat('#5a2a4a'), x, .3, 3, r.g); box(3, .7, .25, mat('#5a2a4a'), x, .75, 3.5, r.g); const wp = at(r, x, 3); addSeat(id, wp.x, wp.z, Math.PI, 'lounge', 'Aufs Sofa', .05); } for (const x of [-9, 9]) box(.1, 3.2, 2.2, mat('#c9b48a', { metalness: .8, roughness: .3 }), x, 1.6, -6, r.g); box(2.4, 3.2, .1, mat('#c9b48a', { metalness: .9, roughness: .2 }), 6, 1.6, -D / 2 + .1, r.g); }
+    else if (kind === 'club') { counter(7, -6, 5); const tl = new THREE.InstancedMesh(new THREE.BoxGeometry(1.45, .08, 1.45), new THREE.MeshStandardMaterial({ color: '#fff', emissive: '#fff', emissiveIntensity: .22 }), 36), o = new THREE.Object3D(); for (let i = 0; i < 36; i++) { o.position.set(-5 + (i % 6) * 1.6, .04, -3 + Math.floor(i / 6) * 1.6); o.updateMatrix(); tl.setMatrixAt(i, o.matrix); tl.setColorAt(i, new THREE.Color('#ff3d8b')); } r.g.add(tl); nci.club = tl; npcAt(r, -1, -D / 2 + 1.3, 0, 'dance', '#ff3d8b'); rb(r, 4, 1.2, 1.2, mat('#111'), -1, .6, -D / 2 + 2.4); for (let q = 0; q < 4; q++) npcAt(r, -4 + q * 2.4, 1 + (q % 2), Math.PI, 'dance', C[q], .8 + q * .1); }
+    else if (kind === 'cafe') { counter(-4, -3.5); tables([[3, -1], [5.5, 2.5], [-4, 2.5], [1, 4]]); box(W - 2, 2, .08, new THREE.MeshBasicMaterial({ color: '#ffb36b' }), 0, 2.3, D / 2 - .1, r.g); }
+    else if (kind === 'salon') { counter(5, 3.5, 3); chairs([-5, -2, 1], -4.5); }
+    else if (kind === 'juwel') { counter(0, -4.5, 5); cases([[-5, 0], [0, 1], [5, 0]], 'gold'); }
+    else if (kind === 'elektro') { counter(5, -4.5, 4); cases([[-5, 0], [0, 1.5]], 'tv'); for (let q = 0; q < 4; q++) box(2.4, 1.4, .08, new THREE.MeshStandardMaterial({ color: '#111', emissive: C[q], emissiveIntensity: .35 }), -6 + q * 3.2, 2.2, -D / 2 + .12, r.g); }
+    else if (kind === 'tattoo') { counter(5, 3.5, 3); chairs([-4, -1], -4.5); for (let q = 0; q < 6; q++) box(.9, 1.2, .03, mat(C[q]), -6.5 + q * 1.6, 2.6, D / 2 - .1, r.g); }
+    else { counter(-3, -3.5); for (let q = 0; q < 3; q++) { rb(r, 1.6, 2.4, .8, mat('#ddd'), 3 + q * 1.8, 1.2, -D / 2 + .6); box(1.4, 2, .05, new THREE.MeshStandardMaterial({ color: '#bfe8ff', emissive: '#7fd8ff', emissiveIntensity: .5, transparent: true, opacity: .7 }), 3 + q * 1.8, 1.3, -D / 2 + 1.02, r.g); } shelves(D / 2 - 3, C); }
+    interacts.push({ loc: id, pos: at(r, r.cpos[0], r.cpos[1] + 1.6), r: 2.8, label: `🛍️ ${name}: Angebot`, fn: () => nciShopMenu(def) });
+  });
+}
+function updateNci(dt) {
+  if (player.loc === 'out' && inNci(player.pos.x, player.pos.z, 200)) for (const w of nci.walkers) { const a = w.L[w.i], b = w.L[(w.i + 1) % w.L.length], len = a.distanceTo(b) || 1; w.u += dt * 1.3 / len; if (w.u >= 1) { w.u = 0; w.i = (w.i + 1) % w.L.length; continue; } w.n.root.position.lerpVectors(a, b, w.u); w.n.root.rotation.y = Math.atan2(b.x - a.x, b.z - a.z) + CHAR_ROT; }
+  if (player.loc === 'nci_club' && nci.club) { const tt = performance.now() / 1000, c = new THREE.Color(); for (let i = 0; i < 36; i++) { const a = i % 6, b = Math.floor(i / 6); nci.club.setColorAt(i, c.set(NCI_NEON[(a + b + Math.floor(tt * 2.07)) % NCI_NEON.length]).multiplyScalar(.18 + beatPulse * .4)); } nci.club.instanceColor.needsUpdate = true; }
 }
 
 // ---------------------------------------------------------------- pedestrians
@@ -3657,7 +3791,7 @@ function applyLocation(id) {
   if (shopDoors[id]) player.outsidePos = { pos: shopDoors[id].pos.clone(), yaw: Math.atan2(shopDoors[id].n.x, shopDoors[id].n.z) };
   r.lights.forEach(([x, y, z, col, int], k) => { iLights[k].position.copy(r.base).add(new V3(x, y, z)); iLights[k].color.set(col); iLights[k].intensity = int; });
   const dark = !!r.dark, soft = r.soft || 1; hemi.intensity = (dark ? .1 : .5) * soft; sun.intensity = (dark ? 0 : 1.2) * soft; scene.environmentIntensity = (dark ? .15 : .6) * (soft < 1 ? .7 : 1);
-  music.on = id === 'disco' || id === 'jail'; sky.visible = false; renderer.toneMappingExposure = .62; stars.visible = false; for (const l of nearLights) l.intensity = 0; headLight.intensity = 0; if (bloom) { bloom.strength = dark || id === 'disco' ? .7 : .25; bloom.threshold = .7; } if (grade) { grade.uniforms.uTint.value.set(1, 1, 1); grade.uniforms.uSat.value = 1.08; grade.uniforms.uVig.value = .35; }
+  music.on = id === 'disco' || id === 'jail' || id === 'nci_club'; sky.visible = false; renderer.toneMappingExposure = .62; stars.visible = false; for (const l of nearLights) l.intensity = 0; headLight.intensity = 0; if (bloom) { bloom.strength = dark || id === 'disco' ? .7 : .25; bloom.threshold = .7; } if (grade) { grade.uniforms.uTint.value.set(1, 1, 1); grade.uniforms.uSat.value = 1.08; grade.uniforms.uVig.value = .35; }
   scene.background = new THREE.Color(dark ? '#05030a' : '#1c1a22'); scene.fog = r.fog || null;
 }
 function enterShop(id) {
@@ -4063,7 +4197,7 @@ function updateAutoEvents(dt) {
 function slideMoney(t) { if (t <= 0) return 0; const v = Math.pow(10, t / 1000 * 9); const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 1)); return Math.round(v / p) * p; }
 function moneyToSlide(v) { return v <= 1 ? 0 : clamp(Math.log10(v) / 9 * 1000, 0, 1000); }
 const doorSpot = id => () => { const d = shopDoors[id]; return d ? ['out', d.pos.clone().addScaledVector(d.n, 5)] : null; };
-const TP_SPOTS = { autohaus: doorSpot('autohaus'), kino: doorSpot('kino'), wache: doorSpot('wache'), city: () => ['out', shopDoors.bank.pos.clone().add(new V3(4, 0, -3))], beach: () => ['out', new V3(SHORE - 8, 0, 30)], island: () => ['out', new V3(VILLA.x - 26, 0, 6)], park: () => ['out', new V3(780, 0, 0)], villa: () => ['villa', rooms.villa.spawn.clone()], spa: () => ['out', new V3(1085, 0, 390)], wald: () => ['out', new V3(804, 0, -250)], stage: () => ['out', new V3(STAGE.x - 20, 0, STAGE.z)], own: () => ownAccess() ? ['out', new V3(OWN.x0 + 10, 0, OWNC.z + 2)] : (toast('🔒 Die Privatinsel ist nur für den Owner.', '#ffb347'), null), vip: () => rooms.vip ? ['vip', rooms.vip.spawn.clone()] : null };
+const TP_SPOTS = { nci: () => ['out', new V3(NCI.x0 + 22, 0, 0)], autohaus: doorSpot('autohaus'), kino: doorSpot('kino'), wache: doorSpot('wache'), city: () => ['out', shopDoors.bank.pos.clone().add(new V3(4, 0, -3))], beach: () => ['out', new V3(SHORE - 8, 0, 30)], island: () => ['out', new V3(VILLA.x - 26, 0, 6)], park: () => ['out', new V3(780, 0, 0)], villa: () => ['villa', rooms.villa.spawn.clone()], spa: () => ['out', new V3(1085, 0, 390)], wald: () => ['out', new V3(804, 0, -250)], stage: () => ['out', new V3(STAGE.x - 20, 0, STAGE.z)], own: () => ownAccess() ? ['out', new V3(OWN.x0 + 10, 0, OWNC.z + 2)] : (toast('🔒 Die Privatinsel ist nur für den Owner.', '#ffb347'), null), vip: () => rooms.vip ? ['vip', rooms.vip.spawn.clone()] : null };
 function teleportSpot(k) {
   const t = TP_SPOTS[k]?.(); if (!t || net.jailed) return; const [loc, pos] = t; if (ride || mini) return toast('Erst die Fahrt oder das Spiel beenden.');
   leaveCar(); player.fly = false; action = null; closeMenu();
@@ -4521,7 +4655,7 @@ function updateCar(c, dt, input) {
     const dx = c.pos.x - o.pos.x, dz = c.pos.z - o.pos.z, d = Math.hypot(dx, dz);
     if (d < 3.2 && d > .01) { const nx = dx / d, nz = dz / d; c.pos.x += nx * (3.2 - d); c.pos.z += nz * (3.2 - d); const vn = c.vel.x * nx + c.vel.z * nz; if (vn < 0) { c.vel.x -= nx * vn * 1.3; c.vel.z -= nz * vn * 1.3; if (-vn > 6) { shake = Math.min(1, -vn / 25); thud(-vn); } } if (!o.traffic) { o.pos.x -= nx * .3; o.pos.z -= nz * .3; } }
   }
-  const lim = EXT + 30; c.pos.x = clamp(c.pos.x, -lim, ISL.x1 + 20); c.pos.z = clamp(c.pos.z, -lim, lim);
+  const lim = EXT + 30; c.pos.x = clamp(c.pos.x, -lim, NCI.x1 + 20); c.pos.z = clamp(c.pos.z, -lim, lim);
   c.y = damp(c.y, groundY(c.pos.x, c.pos.z, 'out'), 14, dt);
   // effects
   if (c.drift > 3.5 && c.vel.length() > 6) {
@@ -4674,7 +4808,7 @@ function updateFoot(dt) {
   if (me.loc === 'out') {
     pushOut(me.pos, .45, 'out');
     if (!me.fly) for (const c of allCars()) { const dx = me.pos.x - c.pos.x, dz = me.pos.z - c.pos.z, d = Math.hypot(dx, dz); if (d < 2 && d > .01) { me.pos.x += dx / d * (2 - d); me.pos.z += dz / d * (2 - d); } }
-    const lim = EXT + 30; me.pos.x = clamp(me.pos.x, -lim, OWN.x1 + 60); me.pos.z = clamp(me.pos.z, OWN.z0 - 60, SPA.z1 + 60);
+    const lim = EXT + 30; me.pos.x = clamp(me.pos.x, -lim, Math.max(OWN.x1, NCI.x1) + 60); me.pos.z = clamp(me.pos.z, OWN.z0 - 60, SPA.z1 + 60);
   } else {
     const r = rooms[me.loc]; pushOut(me.pos, .45, me.loc);
     me.pos.x = clamp(me.pos.x, r.base.x - r.W / 2 + .6, r.base.x + r.W / 2 - .6); me.pos.z = clamp(me.pos.z, r.base.z - r.D / 2 + .6, r.base.z + r.D / 2 - .6);
@@ -4748,7 +4882,7 @@ $('bars').innerHTML = BARS.map(([k, l, c]) => `<div class="bar"><span>${l}</span
 $('help').innerHTML = '<kbd>F</kbd>Ein-/Aussteigen <kbd>E</kbd>Benutzen <kbd>Leertaste</kbd>Drift/Springen <kbd>C</kbd>Kamera <kbd>X</kbd>Werfen <kbd>R</kbd>Wurf wechseln <kbd>N</kbd>Handy <kbd>K</kbd>Skin <kbd>Z</kbd>Rauchen <kbd>M</kbd>Ton <kbd>H</kbd>Hilfe';
 const mapCv = $('map'), mg = mapCv.getContext('2d'); let mapBg;
 // detailed minimap: pre-rendered at 2 px per metre, rotates with the player like a sat-nav
-const MAP = { x0: -EXT - 70, z0: -EXT - 70, x1: ISL.x1 + 50, z1: EXT + 70, s: 2 };
+const MAP = { x0: -EXT - 70, z0: -EXT - 70, x1: NCI.x1 + 30, z1: EXT + 70, s: 2 };
 const mx = x => (x - MAP.x0) * MAP.s, mz = z => (z - MAP.z0) * MAP.s;
 function drawMapBg() {
   const W = (MAP.x1 - MAP.x0) * MAP.s, H = (MAP.z1 - MAP.z0) * MAP.s, s = MAP.s;
@@ -4761,7 +4895,7 @@ function drawMapBg() {
   g.strokeStyle = 'rgba(255,255,255,.13)'; g.lineWidth = 1.5; for (let z = MAP.z0 + 8; z < MAP.z1; z += 14) for (let x = SHORE + 20 + (z * 7 % 30); x < MAP.x1; x += 46) { g.beginPath(); g.arc(mx(x), mz(z), 5, Math.PI * 1.15, Math.PI * 1.85); g.stroke(); }
   R(SHORE - 16, MAP.z0, SHORE, MAP.z1, '#d9cfbd'); R(SHORE, MAP.z0, SHORE + 1.2, MAP.z1, '#8f8a80');
   // island
-  R(ISL.x0 - 4, ISL.z0 - 4, ISL.x1 + 4, ISL.z1 + 4, '#e9d9a8'); R(ISL.x0 + 12, ISL.z0 + 12, ISL.x1 - 12, ISL.z1 - 12, '#78b04f'); R(WALD.x0, WALD.z0, WALD.x1, WALD.z1, '#14352a'); R(800, -236, 808, -146, '#8a6440'); R(WALDC.x - 6, WALDC.z - 6, WALDC.x + 6, WALDC.z + 6, '#7dffb0');
+  R(ISL.x0 - 4, ISL.z0 - 4, ISL.x1 + 4, ISL.z1 + 4, '#e9d9a8'); R(ISL.x0 + 12, ISL.z0 + 12, ISL.x1 - 12, ISL.z1 - 12, '#78b04f'); R(WALD.x0, WALD.z0, WALD.x1, WALD.z1, '#14352a'); R(800, -236, 808, -146, '#8a6440'); R(WALDC.x - 6, WALDC.z - 6, WALDC.x + 6, WALDC.z + 6, '#7dffb0'); R(NCI.x0 - 3, NCI.z0 - 3, NCI.x1 + 3, NCI.z1 + 3, '#f3e2b3'); R(NCI.x0 + 4, NCI.z0 + 4, 1380, NCI.z1 - 4, '#78b04f'); R(NCI_BR.x0, -5, NCI_BR.x1, 5, '#8f8a80'); R(NCI.x0, -7, 1392, 7, '#41444c'); for (const x of [1128, 1248]) R(x - 6, NCI.z0 + 6, x + 6, NCI.z1 - 6, '#41444c'); R(1380, NCI.z0 + 6, 1392, NCI.z1 - 6, '#41444c'); for (const k in shopDoors) if (k.startsWith('nci_')) { const d = shopDoors[k]; R(d.pos.x - 6, d.pos.z - 2 + (d.n.z > 0 ? -22 : 2), d.pos.x + 6, d.pos.z + 2 + (d.n.z > 0 ? -2 : 22), '#e0c3fc'); }
   R(ISL.x0, -4, VILLA.x - 14, 4, '#d9cfbd'); R(VILLA.x + 17, -9, VILLA.x + 27, 9, '#2bb6d6');
   // city: asphalt, blocks, sidewalks, plazas, parks
   R(-EXT - RW, -EXT - RW, EXT + RW, EXT + RW, '#41444c');
@@ -4919,7 +5053,7 @@ function optimizeScene() { // tiny props don't need to cast shadows: fewer draw 
       fp.updateMatrixWorld(true); for (const [o, mw] of snap) if (!o.matrixWorld.equals(mw)) o.userData.dyn = true; player.loc = savedLoc;
     }
   }
-  for (const r of scene.children) if (['world', 'sea', 'funpark', 'statue', 'ownisl', 'spaisl', 'waldisl', 'stage'].includes(r.name)) { const [x, y] = mergeStatic(r); console.info(`merge ${r.name}: ${x} -> ${y}`); }
+  for (const r of scene.children) if (['world', 'sea', 'funpark', 'statue', 'ownisl', 'spaisl', 'waldisl', 'stage', 'nci'].includes(r.name)) { const [x, y] = mergeStatic(r); console.info(`merge ${r.name}: ${x} -> ${y}`); }
   scene.traverse(o => { if (o.isMesh && !o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); });
 }
 const perf = { acc: 0, n: 0, fps: 60, low: 0, high: 0, level: 0, show: (() => { try { return localStorage.getItem('inc-fps') !== '0'; } catch (e) { return true; } })() };
@@ -4978,7 +5112,7 @@ function step(dt) {
   updateConsume(dt); updateOwner(dt); updateSpa(dt); updateFood(dt); updateDealer(dt); updateSites(dt); updatePuffs(dt); puffCheck(me.ch);
   me.ch.root.position.set(me.pos.x, me.y, me.pos.z); me.ch.root.rotation.y = me.yaw + CHAR_ROT; me.ch.mixer.update(dt);
   if (!net.state.frozen) { updatePeds(dt); for (const n of roomNPCs) n.mixer.update(dt); }
-  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateWald(dt); updateTVStation(dt); updateKino(dt); updateWache(dt); updateTalk(dt); updateRp(dt); updateStage(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
+  updateThrow(dt); updateParkour(dt); updateAtmosphere(dt); updateWald(dt); updateTVStation(dt); updateKino(dt); updateWache(dt); updateNci(dt); updateTalk(dt); updateRp(dt); updateStage(dt); updateIce(); updateSea(dt); updateWater(dt); updateAutoEvents(dt); updatePark(dt); updateTV();
   if (!!SKINS[mySkin()]?.suit !== !!me.ch.suit && (REAL.m.length + REAL.f.length)) rebuildPlayer();
   player.ch.setLook(mySkin(), frozenMe()); player.ch.setScarf(myScarf && hasScarf()); setAccOn(player.ch, accStr());
   if (coins.length) { const p = me.mode === 'car' ? pc.pos : me.pos; const t2 = performance.now() / 1000;
@@ -5041,6 +5175,7 @@ async function boot() {
   jobRoom();
   kinoRoom();
   wacheRoom();
+  nciRooms();
   buildJail();
   buildSea();
   buildFunPark();
@@ -5050,6 +5185,7 @@ async function boot() {
   buildSpaIsland();
   buildWald();
   buildStage();
+  buildNci();
   buildParkour();
   // the player's car and a few parked cars
   makeCar('sports', '#b3121b', -30, 3.5, Math.PI / 2);
@@ -5058,6 +5194,7 @@ async function boot() {
   makeCar('car_green', '#e9e9e9', -2 * S + 3.5, -S + 20, Math.PI).fuel = 30;
   { const pk = makeCar('pickup', '#101318', 700, 26, -Math.PI / 2); pk.pickup = true; pk.fuel = 60; }
   loadMyCar();
+  lateCarFns.forEach(f => f());
   spawnTraffic(Q.traffic);
   spawnPeds(Q.peds);
   optimizeScene();
@@ -5068,7 +5205,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { renderPhone, codePad, setJail, freeJail, jailTick, isInsult, censor, insultStrike, adminCop, hostCopJail, MY_KEY, wache, cop, startRowdy, traffic, updateCops, kino, kinoNow, kinoMenu, sitDown, seats, FILMS, stage, stageShow, berlinNow, STAGE, talkTo, nearestPed, rpStart, rpStop, get rp() { return rp; }, jobMenu, findInteract, peds, watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { waterAt, NCI, renderPhone, codePad, setJail, freeJail, jailTick, isInsult, censor, insultStrike, adminCop, hostCopJail, MY_KEY, wache, cop, startRowdy, traffic, updateCops, kino, kinoNow, kinoMenu, sitDown, seats, FILMS, stage, stageShow, berlinNow, STAGE, talkTo, nearestPed, rpStart, rpStop, get rp() { return rp; }, jobMenu, findInteract, peds, watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
