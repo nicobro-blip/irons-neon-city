@@ -2964,6 +2964,7 @@ function cityNews() {
   for (const sh of SHOPS) if (sh.site) { const p = Math.round(siteProg(sh.site) * 100), nm = sh.name.replace('NEUBAU ', ''); L.push(p >= 100 ? `Neubau „${nm}“ ist fertig: ${sh.site.flats} Wohnungen jetzt zu kaufen!` : `Baustelle „${nm}“ zu ${p} % fertig – Bezug ab ${sh.site.done.split('-').reverse().slice(0, 2).join('.')}.`); }
   L.push(`${net.online || 1} ${(net.online || 1) === 1 ? 'Mensch ist' : 'Menschen sind'} gerade in Neon City unterwegs.`);
   if (curEvent === 'gold') L.push('Goldene Stunde: Die ganze Stadt glänzt heute golden!'); if (curEvent === 'neon') L.push('Neon-Nacht! Die Stadt leuchtet in allen Farben.'); if (curEvent === 'winter') L.push('Winter-Wonderland: Schnee in Neon City – Schneeballschlacht erlaubt!');
+  if (cop.lastNews) L.push(cop.lastNews);
   if (net.state.ownOpen) L.push('Sensation: Der Owner hat seine Privatinsel für Gäste geöffnet!');
   L.push(spaOpen() ? 'Die Spa-Insel „Neon Lagune“ hat geöffnet – Eintritt 50 €.' : 'Die Neon Lagune hat gerade geschlossen und öffnet um 10 Uhr.');
   L.push(...['Iron Kart Sport 3000: Der neue Hypercar-Star bei IRON MOTORS sorgt für Staunen.', 'Im Zauberwald wurden wieder leuchtende Lumis gesichtet.', 'IRON STYLE: Neue Sommer-Kollektion „Palmenküste“ eingetroffen.', 'Neon Burger meldet Rekord: 10.000 Neon Classics in einer Woche.', 'Iron Döner: „Mit alles“ bleibt das beliebteste Wort der Stadt.', 'Stadtbank: Zinsen bleiben stabil, Bürger sparen fleißig.', 'Der Freizeitpark meldet lange Schlangen an der Achterbahn.', 'Hafenbar bekommt neue Cocktail-Karte.']);
@@ -3234,6 +3235,74 @@ function updateKino(dt) {
     if (player.seat?.needKino && kino.ticket !== n.slot && !net.admin) { kino.ticket = null; standUp(); toast('🎬 Der Film ist zu Ende. Neues Ticket an der Kasse!', '#ffd28a'); }
     if (player.seat?.needKino && kino.reward !== n.slot && n.tt > 1440) { kino.reward = n.slot; stats.fun = Math.min(100, stats.fun + 25); updateHUD(); toast('🍿 Toller Film! Spaß +25', '#ffd28a'); } }
   if (kino.posterTex && n.slot !== kino.posterSlot && player.loc === 'out') { kino.posterSlot = n.slot; drawKinoPoster(kino.posterG, 400, 500); kino.posterTex.needsUpdate = true; }
+}
+
+// ---------------------------------------------------------------- chaos drivers + police: now and then a traffic car goes wild, a patrol car chases and arrests the driver
+const cop = { rowdy: null, car: null, trail: [], state: 'idle', t: 0, next: 50 + Math.random() * 40, arrests: 0, siren: null, people: [], lastNews: '' };
+function makePoliceCar() {
+  const c = makeCar('a', '#f2f4f7', 0, 0, 0); c.traffic = { police: true }; c.g.visible = false;
+  const stripe = new THREE.MeshStandardMaterial({ color: '#1f4fd6', roughness: .4 }); for (const s of [-1, 1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(.04, .28, 3.6), stripe); b.position.set(s * 1.02, .78, 0); c.g.add(b); }
+  const bar = new THREE.Group(); bar.position.set(0, 1.62, -.1); c.g.add(bar); const base = new THREE.Mesh(new THREE.BoxGeometry(1.2, .12, .34), mat('#222')); bar.add(base);
+  c.lamps = [['#ff2030', -.32], ['#2060ff', .32]].map(([col, x]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(.5, .16, .3), new THREE.MeshBasicMaterial({ color: col, toneMapped: false })); m.position.set(x, .12, 0); bar.add(m); return m; });
+  if (Q.photo) { c.flash = new THREE.PointLight('#ff2030', 0, 22, 1.6); c.flash.position.set(0, 2.2, 0); c.g.add(c.flash); }
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.1, .26), new THREE.MeshBasicMaterial({ map: signTex('POLIZEI', '', '#1f4fd6', '#ffffff', false), transparent: true })); sign.position.set(0, 1.78, -.1); sign.rotation.y = Math.PI; bar.add(sign);
+  return c;
+}
+function sirenOn(on) {
+  const A = audio.ctx; if (!A) return; if (on && !cop.siren && !audio.muted) { const o = A.createOscillator(), g = A.createGain(), lfo = A.createOscillator(), lg = A.createGain(); o.type = 'sawtooth'; o.frequency.value = 720; lfo.frequency.value = .9; lg.gain.value = 180; lfo.connect(lg); lg.connect(o.frequency); g.gain.value = 0; o.connect(g); g.connect(audio.master); o.start(); lfo.start(); cop.siren = { o, g, lfo }; }
+  if (!on && cop.siren) { const S = cop.siren; cop.siren = null; S.g.gain.setTargetAtTime(0, A.currentTime, .2); setTimeout(() => { try { S.o.stop(); S.lfo.stop(); } catch (e) {} }, 800); }
+}
+function copNear(p, R = 90) { return player.loc === 'out' && (player.mode === 'car' ? cars[playerCarIdx].pos : player.pos).distanceTo(p) < R; }
+function startRowdy(c) {
+  const tc = c.traffic; cop.rowdy = c; tc.rowdy = true; tc.max0 = tc.max; tc.max = 21 + Math.random() * 5; cop.trail = [c.pos.clone()]; cop.state = 'wild'; cop.t = 0;
+  if (copNear(c.pos, 120)) toast(pick(['🚗💨 Ein Raser rast über Rot!', '😱 Achtung: Ein Auto fährt total chaotisch!', '🚗💨 Da ignoriert einer alle Regeln!']), '#ff7a45');
+}
+function arrestScene() {
+  const r = cop.rowdy, c = cop.car; cop.state = 'arrest'; cop.t = 0;
+  const side = new V3(Math.cos(r.heading), 0, -Math.sin(r.heading)); // car's right side
+  const drv = makeCharacter('#c9b48a'); drv.root.position.copy(r.pos).addScaledVector(side, -1.6); drv.root.rotation.y = r.heading + CHAR_ROT; drv.play('idle');
+  const off = makeCharacter('#1f3a8a'); off.root.position.copy(r.pos).addScaledVector(side, -1.6).addScaledVector(new V3(Math.sin(r.heading), 0, Math.cos(r.heading)), -1.3); off.root.rotation.y = r.heading + CHAR_ROT; off.play('walk', .6);
+  cop.people = [drv, off]; cop.arrests++; cop.lastNews = `Polizei stoppt Raser – schon ${cop.arrests} Festnahme${cop.arrests === 1 ? '' : 'n'} heute.`;
+  if (copNear(r.pos, 70)) toast('👮 Polizei: „Aussteigen, Hände aufs Dach!“ – der Raser wird festgenommen.', '#5ab8ff');
+}
+function endChase() {
+  for (const n of cop.people) { n.root.parent?.remove(n.root); } cop.people = [];
+  if (cop.car) cop.car.g.visible = false; sirenOn(false);
+  const r = cop.rowdy; if (r) { const tc = r.traffic; tc.rowdy = false; tc.max = tc.max0 || 10; tc.speed = 0; tc.stopped = false; // tow: the car reappears elsewhere as normal traffic
+    const a = Math.floor(Math.random() * 7) - 3, b = Math.floor(Math.random() * 7) - 3, dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => Math.abs(a + dx) <= N && Math.abs(b + dz) <= N), [dx, dz] = pick(dirs); tc.from = [a, b]; tc.to = [a + dx, b + dz]; planLeg(tc); }
+  cop.rowdy = null; cop.state = 'idle'; cop.next = 70 + Math.random() * 80; cop.trail = [];
+}
+function updateCops(dt) {
+  if (net.state.frozen || !traffic.length) return;
+  if (!cop.car) cop.car = makePoliceCar();
+  const t = performance.now() / 1000, c = cop.car, r = cop.rowdy;
+  if (cop.state === 'idle') { cop.next -= dt; if (cop.next <= 0) { const cand = traffic.filter(x => !x.traffic.rowdy); if (cand.length) startRowdy(pick(cand)); else cop.next = 30; } return; }
+  cop.t += dt;
+  // trail of the rowdy car for the patrol to follow on the roads
+  if (r && cop.state !== 'arrest') { const last = cop.trail[cop.trail.length - 1]; if (!last || last.distanceToSquared(r.pos) > 4) cop.trail.push(r.pos.clone()); if (cop.trail.length > 400) cop.trail.shift(); }
+  if (cop.state === 'wild' && cop.t > 7) { // police shows up where the rowdy was a while ago
+    const st = cop.trail[0]; c.pos.copy(st); c.heading = r.heading; c.g.visible = true; c.y = 0; cop.state = 'chase'; cop.t = 0; cop.ti = 0;
+    if (copNear(c.pos, 120)) toast('🚓 Polizei nimmt die Verfolgung auf!', '#5ab8ff');
+  }
+  if (cop.state === 'chase' || cop.state === 'arrest' || cop.state === 'leave') {
+    const on = Math.floor(t * 6) % 2; c.lamps[0].material.color.set(on ? '#ff2030' : '#330008'); c.lamps[1].material.color.set(on ? '#000833' : '#2060ff'); if (c.flash) { c.flash.color.set(on ? '#ff2030' : '#2060ff'); c.flash.intensity = copNear(c.pos, 60) ? 30 : 0; }
+    const hear = copNear(c.pos, 110) && cop.state !== 'leave'; sirenOn(hear); if (cop.siren) { const d = (player.mode === 'car' ? cars[playerCarIdx].pos : player.pos).distanceTo(c.pos); cop.siren.g.gain.setTargetAtTime(Math.max(0, .09 * (1 - d / 110)), audio.ctx.currentTime, .1); }
+  }
+  if (cop.state === 'chase') {
+    // drive along the trail, faster than the rowdy
+    const gap0 = c.pos.distanceTo(r.pos); let move = (r.traffic.stopped ? clamp(gap0 - 8, 0, 14) : 28) * dt; while (move > 0 && cop.trail.length) { const tgt = cop.trail[0], dx = tgt.x - c.pos.x, dz = tgt.z - c.pos.z, d = Math.hypot(dx, dz); if (d <= move) { c.pos.copy(tgt); cop.trail.shift(); move -= d; } else { c.pos.x += dx / d * move; c.pos.z += dz / d * move; c.heading += angDiff(c.heading, Math.atan2(dx, dz)) * Math.min(1, dt * 8); move = 0; } }
+    c.spin += 28 * dt / .5;
+    const gap = c.pos.distanceTo(r.pos); if (gap < 14 && !r.traffic.stopped) { r.traffic.stopped = true; if (copNear(r.pos, 70)) toast('🚓 „Halten Sie sofort an!“', '#5ab8ff'); }
+    if ((r.traffic.stopped && r.traffic.speed < .3 && gap < 12) || cop.t > 70) { if (cop.t > 70) endChase(); else arrestScene(); }
+  } else if (cop.state === 'arrest') {
+    const [drv, off] = cop.people; if (off && cop.t < 1.6) off.root.position.addScaledVector(new V3(Math.sin(r.heading), 0, Math.cos(r.heading)), dt * .8); else if (off) off.play('idle');
+    if (drv && cop.t > 1.8) drv.root.rotation.y = r.heading + CHAR_ROT + Math.PI; // hands on the roof: turn towards the car
+    for (const n of cop.people) n.mixer.update(dt);
+    if (cop.t > 7) { for (const n of cop.people) n.root.visible = false; cop.state = 'leave'; cop.t = 0; r.g.visible = false; if (copNear(r.pos, 70)) toast('🚔 Festgenommen! Das Auto wird abgeschleppt.', '#5ab8ff'); }
+  } else if (cop.state === 'leave') { const f = new V3(Math.sin(c.heading), 0, Math.cos(c.heading)); c.pos.addScaledVector(f, 10 * dt); c.spin += 10 * dt / .5; if (cop.t > 4) { r.g.visible = true; endChase(); } }
+}
+function updateRowdyTraffic(c, dt) { // called from updateTraffic for the wild car: weave across the lane, stop when pulled over
+  const tc = c.traffic; if (tc.stopped) { tc.speed = damp(tc.speed, 0, 3, dt); return true; } return false;
 }
 
 // ---------------------------------------------------------------- pedestrians
@@ -4365,16 +4434,17 @@ function updateTraffic(c, dt) {
   const tc = c.traffic;
   // look ahead for obstacles
   let block = false; const f = new V3(Math.sin(c.heading), 0, Math.cos(c.heading));
-  const obs = allCars().filter(o => o !== c).map(o => o.pos); for (const r of net.remotes.values()) if (r.foot) obs.push(r.ch.root.position); if (player.mode === 'foot' && player.loc === 'out') obs.push(player.pos);
+  const obs = tc.rowdy ? [] : allCars().filter(o => o !== c && o.g.visible).map(o => o.pos); for (const r of net.remotes.values()) if (r.foot) obs.push(r.ch.root.position); if (player.mode === 'foot' && player.loc === 'out') obs.push(player.pos);
   for (const p of obs) { _q.copy(p).sub(c.pos); const ahead = _q.dot(f); if (ahead > 0 && ahead < 9 && Math.abs(_q.x * f.z - _q.z * f.x) < 2.4) { block = true; break; } }
   if (block) { tc.wait += dt; if (tc.wait > 4 && tc.wait < 6) block = false; else if (tc.wait >= 6) tc.wait = 0; } else tc.wait = 0;
-  tc.speed = damp(tc.speed, block ? 0 : (tc.kind === 'turn' ? tc.max * .55 : tc.max), block ? 6 : 1.5, dt);
+  if (!updateRowdyTraffic(c, dt)) tc.speed = damp(tc.speed, block ? 0 : (tc.kind === 'turn' ? tc.max * (tc.rowdy ? .8 : .55) : tc.max), block ? 6 : tc.rowdy ? 3 : 1.5, dt);
   tc.u += tc.speed * dt;
   let p;
   if (tc.kind === 'line') { const t = Math.min(1, tc.u / tc.len); p = tc.p0.clone().lerp(tc.p1, t); if (t >= 1) planTurn(tc); }
   else { const t = Math.min(1, tc.u / tc.len), it = 1 - t; p = tc.b0.clone().multiplyScalar(it * it).addScaledVector(tc.b1, 2 * it * t).addScaledVector(tc.b2, t * t); if (t >= 1) { tc.from = tc.to; tc.to = tc.next; planLeg(tc); } }
-  const dx = p.x - c.pos.x, dz = p.z - c.pos.z;
+  const dx = p.x - (c.pos.x - (tc.ox || 0)), dz = p.z - (c.pos.z - (tc.oz || 0));
   if (dx * dx + dz * dz > 1e-5) { const target = Math.atan2(dx, dz); c.heading += angDiff(c.heading, target) * Math.min(1, dt * 10); }
+  if (tc.rowdy || tc.lat) { const tgt = tc.stopped ? 1.8 : tc.rowdy ? Math.sin(performance.now() / 1000 * 2.3) * 1.7 : 0; tc.lat = damp(tc.lat || 0, tgt, tc.stopped ? 2 : 4, dt); if (!tc.rowdy && Math.abs(tc.lat) < .02) tc.lat = 0; const rx = -Math.cos(c.heading), rz = Math.sin(c.heading); tc.ox = rx * tc.lat; tc.oz = rz * tc.lat; p.x += tc.ox; p.z += tc.oz; if (tc.rowdy && !tc.stopped) c.heading += Math.cos(performance.now() / 1000 * 2.3) * dt * .9; } else { tc.ox = tc.oz = 0; }
   c.spin += Math.hypot(dx, dz) / .5; c.pos.copy(p); c.steer = 0; c.y = 0;
 }
 
@@ -4594,6 +4664,8 @@ function drawMap() {
   mg.translate(190, 220); mg.rotate(yaw - Math.PI); mg.scale(Z, Z); mg.translate(-mx(p.x), -mz(p.z));
   mg.drawImage(mapBg, 0, 0);
   const dot = (x, z, r, col) => { mg.fillStyle = col; mg.strokeStyle = '#000'; mg.lineWidth = 1.5; mg.beginPath(); mg.arc(mx(x), mz(z), r, 0, 7); mg.fill(); mg.stroke(); };
+  if (cop.car?.g.visible) { mg.fillStyle = Math.floor(performance.now() / 160) % 2 ? '#ff2030' : '#2060ff'; mg.beginPath(); mg.arc(mx(cop.car.pos.x), mz(cop.car.pos.z), 6, 0, 7); mg.fill(); }
+  if (cop.rowdy && cop.state !== 'idle') { mg.strokeStyle = '#ff7a45'; mg.lineWidth = 3; mg.beginPath(); mg.arc(mx(cop.rowdy.pos.x), mz(cop.rowdy.pos.z), 8, 0, 7); mg.stroke(); }
   for (const c of traffic) { mg.save(); mg.translate(mx(c.pos.x), mz(c.pos.z)); mg.rotate(-c.heading); mg.fillStyle = '#f2f2f2'; mg.fillRect(-2.2, -4.5, 4.4, 9); mg.restore(); }
   for (const c of cars) if (!c.traffic && !(c === cars[playerCarIdx] && player.mode === 'car')) { mg.save(); mg.translate(mx(c.pos.x), mz(c.pos.z)); mg.rotate(-c.heading); mg.fillStyle = c.pickup ? '#ff3d8b' : '#ffd166'; mg.strokeStyle = '#000'; mg.lineWidth = 1; mg.fillRect(-3, -6, 6, 12); mg.strokeRect(-3, -6, 6, 12); mg.restore(); }
   for (const pd of peds) if (pd.ch.root.visible) { const q = pd.ch.root.position; mg.fillStyle = pd.admin ? '#ffd166' : 'rgba(255,255,255,.75)'; mg.fillRect(mx(q.x) - 1.5, mz(q.z) - 1.5, 3, 3); }
@@ -4752,7 +4824,7 @@ function step(dt) {
   const inp = driving ? { up: K('w', 'arrowup'), down: K('s', 'arrowdown'), left: K('a', 'arrowleft'), right: K('d', 'arrowright'), hand: K(' '), nitro: K('shift', 'ShiftLeft') } : { hand: me.mode === 'car' };
   if (me.mode === 'car') knockProps(pc, dt); else knockProps({ vel: new V3(), pos: me.pos, heading: 0 }, dt);
   for (const c of cars) if (!c.traffic) { if (c === pc && me.mode === 'car') updateCar(c, dt, inp); else if (c.vel.lengthSq() > .01) updateCar(c, dt, { hand: true }); }
-  if (!net.state.frozen) for (const c of traffic) updateTraffic(c, dt);
+  if (!net.state.frozen) for (const c of traffic) updateTraffic(c, dt); updateCops(dt);
   for (const c of cars) syncCar(c);
   // drift score
   if (me.mode === 'car' && pc.drift > 4 && pc.vel.length() > 8) { driftScore += pc.drift * dt * 10; driftShow = 1.2; }
@@ -4853,7 +4925,7 @@ async function boot() {
   drawMapBg(); updateHUD();
   const btn = $('play'); btn.disabled = false; btn.textContent = 'Spielen';
   if (failed.length) toast(`${failed.length} Modelle fehlen, Platzhalter aktiv`);
-  window.__game = { kino, kinoNow, kinoMenu, sitDown, seats, FILMS, stage, stageShow, berlinNow, STAGE, talkTo, nearestPed, rpStart, rpStop, get rp() { return rp; }, jobMenu, findInteract, peds, watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
+  window.__game = { cop, startRowdy, traffic, updateCops, kino, kinoNow, kinoMenu, sitDown, seats, FILMS, stage, stageShow, berlinNow, STAGE, talkTo, nearestPed, rpStart, rpStop, get rp() { return rp; }, jobMenu, findInteract, peds, watchTV, closeTV, forecast, cityNews, tvst, waldFx, WALD, aptMenu, enterApt, siteProg, get ownedApts() { return ownedApts; }, buyCar, tuneMenu, setCarModel, applyTune, clothMenu, accMenu, setAccOn, accStr, payAny, TUNE_PADS, get ownedCars() { return ownedCars; }, puffs, spa, waiters, enterShop, get shopDoors() { return shopDoors; }, get drunk() { return drunk; }, broadcastState, cullChars, colliders, pushOut, ISL, POSES, ACTS, seats, sitDown, standUp, consume, interactsLabel: s => (interacts.find(i => i.seat && i.pos === s.pos) || {}).label || '', startFilm, get rooms() { return rooms; }, renderer, setCam: (p, l) => { camOverride = p ? { pos: new V3(...p), look: new V3(...l) } : null; }, perf, PK, setSkin: k => { ownSkin = k; }, setScarf: v => { myScarf = v; }, teleportSpot, playArcade, vipEnter, togglePhone, applyLocation, get wetStreaks() { return wetStreaks; }, updateAtmosphere, atmo, get composer() { return composer; }, throwNow, cycleThrow, projs, isVip, get throwIdx() { return throwIdx; }, voice, rides, startRide, startMini, endMini, get ride() { return ride; }, get mini() { return mini; }, props, net, setEvent, broadcastState, onPeers, updateNetUI, applyAdminState, teleportTo, toggleFly, player, cars, stats, rooms, enterShop, exitShop, toggleCar, step, keys, peds, traffic, failed, camera, scene, renderer, shopDoors, setStarted: v => started = v };
 }
 function start() {
   if (started || $('play').disabled) return;
