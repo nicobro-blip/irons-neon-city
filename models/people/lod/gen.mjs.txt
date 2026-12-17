@@ -1,0 +1,70 @@
+// builds models/people/lod/<id>.glb: one skinned mesh, one material (256px-tile atlas), face details dropped, simplified
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
+import { weld, simplify, prune, dedup } from '@gltf-transform/functions';
+import { MeshoptSimplifier } from 'meshoptimizer';
+import sharp from 'sharp';
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
+const DROP = /^(skin details|eyes|eyebrows|eyelashes|teeth|tongue|sunglasses lenses|phone glass)$/i;
+const T = 256, G = 4, TARGET = +(process.env.TARGET || 4000);
+await MeshoptSimplifier.ready;
+for (const f of (process.env.FILES || 'm1,m2,m3,m4,m5,f1,f2,f3,f4,f5').split(',')) {
+  const doc = await io.read(`/home/user/game/models/people/${f}.glb`), root = doc.getRoot();
+  const mesh = root.listMeshes()[0], prims = mesh.listPrimitives().filter(p => !DROP.test(p.getMaterial().getName()));
+  const tiles = new Map(); const comps = []; let n = 0;
+  const pos = [], nrm = [], uv = [], jn = [], wt = [], idx = []; const v = [];
+  for (const p of prims) {
+    const mat = p.getMaterial(), tex = mat.getBaseColorTexture(), fac = mat.getBaseColorFactor();
+    const I = p.getIndices().getArray(), UV = p.getAttribute('TEXCOORD_0');
+    let inside = true; for (const i of I) { UV.getElement(i, v); if (v[0] < -.01 || v[0] > 1.01 || v[1] < -.01 || v[1] > 1.01) { inside = false; break; } }
+    const key = mat.getName() + (inside ? '' : '#avg');
+    if (!tiles.has(key)) {
+      const k = n++; if (k >= G * G) throw new Error(f + ' too many tiles');
+      let img;
+      if (tex) {
+        const src = sharp(Buffer.from(tex.getImage())).ensureAlpha();
+        if (inside) img = await src.resize(T, T, { fit: 'fill' }).raw().toBuffer();
+        else { const { data } = await src.resize(16, 16, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true }); let s = [0, 0, 0, 0]; for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 4; c++) s[c] += data[i + c]; img = Buffer.alloc(T * T * 4); for (let i = 0; i < img.length; i += 4) for (let c = 0; c < 4; c++) img[i + c] = s[c] / 256; }
+      } else { img = Buffer.alloc(T * T * 4); for (let i = 0; i < img.length; i += 4) { img[i] = img[i + 1] = img[i + 2] = img[i + 3] = 255; } }
+      // multiply base color factor (factor is linear; texture is sRGB -> approximate in sRGB space)
+      const fs = fac.map((x, c) => c < 3 ? Math.pow(x, 1 / 2.2) : x);
+      for (let i = 0; i < img.length; i += 4) for (let c = 0; c < 4; c++) img[i + c] = Math.round(img[i + c] * fs[c]);
+      if (mat.getAlphaMode() === 'OPAQUE') for (let i = 3; i < img.length; i += 4) img[i] = 255;
+      comps.push({ input: img, raw: { width: T, height: T, channels: 4 }, left: (k % G) * T, top: Math.floor(k / G) * T });
+      tiles.set(key, k);
+    }
+    const k = tiles.get(key), ox = (k % G) / G, oy = Math.floor(k / G) / G, m = 3 / (T * G), sc = 1 / G - 2 * m;
+    const P = p.getAttribute('POSITION'), N = p.getAttribute('NORMAL'), J = p.getAttribute('JOINTS_0'), W = p.getAttribute('WEIGHTS_0');
+    const remap = new Map();
+    for (const i of I) {
+      if (!remap.has(i)) {
+        remap.set(i, pos.length / 3);
+        pos.push(...P.getElement(i, [])); nrm.push(...N.getElement(i, [])); jn.push(...J.getElement(i, [])); wt.push(...W.getElement(i, []));
+        UV.getElement(i, v); const u = inside ? Math.min(1, Math.max(0, v[0])) : .5, w = inside ? Math.min(1, Math.max(0, v[1])) : .5;
+        uv.push(ox + m + u * sc, oy + m + w * sc);
+      }
+      idx.push(remap.get(i));
+    }
+  }
+  const atlas = await sharp({ create: { width: T * G, height: T * G, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 1 } } }).composite(comps).webp({ quality: 82, alphaQuality: 90 }).toBuffer();
+  // new primitive
+  const buf = root.listBuffers()[0];
+  const acc = (type, arr, ctor) => doc.createAccessor().setType(type).setArray(new ctor(arr)).setBuffer(buf);
+  const prim = doc.createPrimitive()
+    .setAttribute('POSITION', acc('VEC3', pos, Float32Array)).setAttribute('NORMAL', acc('VEC3', nrm, Float32Array))
+    .setAttribute('TEXCOORD_0', acc('VEC2', uv, Float32Array)).setAttribute('JOINTS_0', acc('VEC4', jn, Uint16Array)).setAttribute('WEIGHTS_0', acc('VEC4', wt, Float32Array))
+    .setIndices(acc('SCALAR', idx, Uint32Array));
+  doc.createExtension(EXTTextureWebP).setRequired(true);
+  const t = doc.createTexture('atlas').setImage(new Uint8Array(atlas)).setMimeType('image/webp');
+  const mat = doc.createMaterial('lod').setBaseColorTexture(t).setRoughnessFactor(.8).setMetallicFactor(0).setAlphaMode('MASK').setAlphaCutoff(.5);
+  prim.setMaterial(mat);
+  for (const p of mesh.listPrimitives()) { mesh.removePrimitive(p); }
+  mesh.addPrimitive(prim);
+  for (const a of root.listAnimations()) { for (const sm of a.listSamplers()) { sm.getInput()?.dispose(); sm.getOutput()?.dispose(); sm.dispose(); } for (const c of a.listChannels()) c.dispose(); a.dispose(); }
+  const before = idx.length / 3;
+  await doc.transform(weld(), simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, TARGET / before), error: .01 }), prune(), dedup());
+  const after = mesh.listPrimitives()[0].getIndices().getCount() / 3;
+  await io.write(`/home/user/game/models/people/lod/${f}.glb`, doc);
+  const { size } = await import('node:fs').then(fs => fs.statSync(`/home/user/game/models/people/lod/${f}.glb`));
+  console.log(f, 'tiles', n, 'tris', before, '->', after, Math.round(size / 1024) + ' KB');
+}

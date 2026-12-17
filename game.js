@@ -2276,7 +2276,7 @@ function makeProcCharacter(shirt, rng = Math.random, gender) {
   const ch = { root, anim: 'idle', ts: 1,
     play(name, ts = 1) { ch.anim = name; ch.ts = ts; },
     mixer: { update(dt) {
-      if (bench.on && dt > 0) bench.mixers.add(ch); t += dt * Math.abs(ch.ts || 1); const a = ch.anim, dir = (ch.ts || 1) < 0 ? -1 : 1;
+      dt = animDt(ch, dt); if (!dt) return; if (bench.on) bench.mixers.add(ch); t += dt * Math.abs(ch.ts || 1); const a = ch.anim, dir = (ch.ts || 1) < 0 ? -1 : 1;
       let bob = 0;
       if (a === 'walk' || a === 'swim') { const ph = t * 5.2 * dir; legs.forEach((l, k) => { const s2 = Math.sin(ph + k * Math.PI); l.hip.rotation.x = s2 * .55; l.knee.rotation.x = Math.max(0, -Math.cos(ph + k * Math.PI)) * .8; }); arms.forEach((m, k) => { m.sh.rotation.x = -Math.sin(ph + k * Math.PI) * .45; m.sh.rotation.z = m.sx * .06; m.el.rotation.x = -.35; }); bob = Math.abs(Math.sin(ph)) * .04; }
       else if (a === 'dance') { const ph = t * 6.5; legs.forEach((l, k) => { const u = Math.max(0, Math.sin(ph + k * Math.PI)); l.hip.rotation.x = -u * .55; l.knee.rotation.x = u * 1.1; }); arms.forEach((m, k) => { m.sh.rotation.x = -2.7 + Math.sin(ph * 2 + k * Math.PI) * .45; m.sh.rotation.z = m.sx * (.45 + Math.sin(ph) * .35); m.el.rotation.x = -.7 + Math.sin(ph * 2) * .35; }); bob = Math.abs(Math.sin(ph)) * .1; body.rotation.y = Math.sin(ph * .5) * 1.1; }
@@ -2383,6 +2383,8 @@ async function loadPeople() {
   await Promise.all(REAL_FILES.map(n => loader.loadAsync(`models/people/${Q.ao ? 'hd/' : ''}${n}.glb`).then(g => {
     g.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
     g.id = n; REAL[n[0]].push(g);
+    // far version: one skinned mesh, one material (texture atlas), ~4k triangles; made by tools/lod/gen.mjs
+    return loader.loadAsync(`models/people/lod/${n}.glb`).then(l => { l.scene.traverse(o => { if (o.isSkinnedMesh && !g.lod) { o.material.alphaTest = .5; o.material.transparent = false; g.lod = { geo: o.geometry, mat: o.material }; } }); }).catch(e => console.warn('LOD fehlt', n, e));
   }).catch(e => console.warn('Person nicht geladen', n, e))));
 }
 const REAL_CLIP = { idle: 'Idle', walk: 'Walk', run: 'Run', jump: 'Jump', dance: 'Dance (groove)', dance2: 'Dance (party bounce)', swim: 'Swim forward (front crawl)', static: 'Knockdown', getup: 'Get up (from back)', wave: 'Wave' };
@@ -2392,12 +2394,16 @@ function makeRealCharacter(shirt, rng = Math.random, gender, suit) {
   const g = gender || (rng() < .5 ? 'm' : 'f'), list = REAL[g].length ? REAL[g] : REAL[g === 'm' ? 'f' : 'm'];
   const src = (suit && list.find(x => x.id === (g === 'm' ? 'm5' : 'f1'))) || list[Math.floor(rng() * list.length)]; const model = SkeletonUtils.clone(src.scene);
   const root = new THREE.Group(); root.add(model); scene.add(root);
-  const parts = []; model.traverse(o => { if (o.isMesh && suit && /briefcase/i.test(o.material.name)) o.visible = false; if (o.isMesh) { if (shirt && roleOf(o.material.name) === 'cloth' && rng() < .5) { o.material = o.material.clone(); o.material.color.lerp(new THREE.Color(shirt), .35); } parts.push([o, roleOf(o.material.name), o.material]); } });
+  const parts = []; model.traverse(o => { if (o.isMesh && suit && /briefcase/i.test(o.material.name)) o.visible = false; if (o.isMesh && /^(teeth|tongue)$/i.test(o.material.name)) o.visible = false; /* inside the closed mouth: 7.5k triangles nobody sees */ if (o.isMesh) { if (shirt && roleOf(o.material.name) === 'cloth' && rng() < .5) { o.material = o.material.clone(); o.material.color.lerp(new THREE.Color(shirt), .35); } parts.push([o, roleOf(o.material.name), o.material]); } });
+  // all parts share one skeleton (the clone gives every part its own copy, which costs 16 bone updates per figure and frame)
+  const skinned = parts.map(p => p[0]).filter(o => o.isSkinnedMesh), sk0 = skinned[0];
+  if (sk0) for (const o of skinned) if (o !== sk0 && o.skeleton.bones.length === sk0.skeleton.bones.length) o.bind(sk0.skeleton, o.bindMatrix);
+  let lodMesh = null; if (sk0 && src.lod) { lodMesh = new THREE.SkinnedMesh(src.lod.geo, src.lod.mat); lodMesh.position.copy(sk0.position); lodMesh.quaternion.copy(sk0.quaternion); lodMesh.scale.copy(sk0.scale); sk0.parent.add(lodMesh); lodMesh.bind(sk0.skeleton, sk0.bindMatrix); lodMesh.frustumCulled = false; lodMesh.visible = false; lodMesh.receiveShadow = true; }
   const mixer = new THREE.AnimationMixer(model), acts = {}, bones = {}; model.traverse(o => { if (o.isBone) bones[o.name] = o; });
   for (const [k, n] of Object.entries(REAL_CLIP)) { const c = src.animations.find(a => a.name === n); if (c) acts[k] = mixer.clipAction(c); }
   for (const k of ['static', 'getup', 'jump']) if (acts[k]) { acts[k].setLoop(THREE.LoopOnce); acts[k].clampWhenFinished = true; }
   let cur = null; const dance = rng() < .5 ? 'dance' : 'dance2';
-  const ch = { root, real: true, anim: 'idle', ts: 1, gender: g,
+  const ch = { root, real: true, anim: 'idle', ts: 1, gender: g, lodMesh, parts: parts.map(p => p[0]),
     play(name, ts = 1) {
       ch.anim = name; ch.ts = ts;
       let k = name === 'dance' ? dance : name, scale = Math.abs(ts) || 1;
@@ -2407,7 +2413,7 @@ function makeRealCharacter(shirt, rng = Math.random, gender, suit) {
       a.timeScale = (ts < 0 && name === 'walk' ? -1 : 1) * scale;
       if (cur !== a) { a.reset().fadeIn(.2).play(); if (cur) cur.fadeOut(.2); cur = a; }
     },
-    mixer: { update(dt) { if (!root.visible) return; const d2 = root.position.distanceToSquared(camera.position); if (d2 > 14000 && (ch.skip = (ch.skip || 0) + 1) % 4) return; const st = d2 > 14000 ? dt * 4 : dt; if (bench.on && dt > 0) bench.mixers.add(ch); mixer.update(st); applyPose(ch, st, n => bones[n], model); } } };
+    mixer: { update(dt) { if (!root.visible) return; const st = animDt(ch, dt); if (!st) return; if (bench.on) bench.mixers.add(ch); mixer.update(st); applyPose(ch, st, n => bones[n], model); } } };
   poseCtl(ch, n => bones[n]); ch.fixItem = it => { it.position.set(0, .085, .035); };
   ch.setLook = (sk, ice) => { const key = (ice ? 'ice' : '') + '|' + (sk || 'normal'); if (ch.look === key) return; ch.look = key; ch.ice = !!ice;
     const S = SKINS[sk] || {}; for (const [o, role, base] of parts) { const r = role === 'face' ? null : role; o.material = ice ? ICE : (r && (S[r] || ((r === 'jacket' || r === 'shirt') && S.cloth))) || base; } };
@@ -5049,16 +5055,42 @@ let BLOB_M = null; const BLOB_G = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI
 function addBlob(parent, w, d, y = .03) { if (Q.sh) return null; const b = new THREE.Mesh(BLOB_G, blobMat()); b.scale.set(w, 1, d); b.position.y = y; b.renderOrder = 1; parent.add(b); return b; } // classic mobile-style soft blob shadow on low quality
 function regChar(ch) { addBlob(ch.root, 1.1, 1.1); ch.cullKids = [...ch.root.children]; allChars.add(ch); return ch; }
 const _frus = new THREE.Frustum(), _pm2 = new THREE.Matrix4(), _cs = new THREE.Sphere();
+// figures: hidden when off screen, too far or in another room; far ones (> LOD_FAR m) swap to the one-mesh version;
+// only the nearest SHADOW_N cast real shadows (the rest keep their blob shadow); animation runs only for shown figures, far ones less often
+const LOD_FAR = 25, SHADOW_N = 6, _shadowList = [];
+function animDt(ch, dt) {
+  if (ch.player || !(dt > 0)) return dt;
+  if (ch.culled) { ch.acc = 0; return 0; }
+  const d = ch.camD ?? 0, every = d < LOD_FAR ? 1 : d < 60 ? 2 : 4;
+  ch.acc = (ch.acc || 0) + dt; ch.fc = ((ch.fc ?? Math.floor(Math.random() * 4)) + 1) % every; if (ch.fc) return 0;
+  const st = Math.min(ch.acc, .25); ch.acc = 0; return st;
+}
+function setCharFar(ch, far) {
+  if (!!ch.far === far) return; ch.far = far;
+  for (const o of ch.parts) { if (far) { o.userData.v0 = o.visible; o.visible = false; } else o.visible = o.userData.v0 ?? true; }
+  ch.lodMesh.visible = far;
+}
+function setCharShadow(ch, on) {
+  if (ch.shadowOn === on) return; ch.shadowOn = on;
+  ch.shadowMeshes ||= ch.cullKids.flatMap(k => { const a = []; k.traverse(o => { if (o.isMesh && o.castShadow && o !== ch.lodMesh) a.push(o); }); return a; });
+  for (const o of ch.shadowMeshes) o.castShadow = on;
+}
 function cullChars() {
   camera.updateMatrixWorld(); _pm2.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _frus.setFromProjectionMatrix(_pm2);
-  const cam = camera.position, far2 = Q.cull * Q.cull;
+  const cam = camera.position, far2 = Q.cull * Q.cull, inRoom = player.loc !== 'out' && rooms[player.loc], rb = inRoom && rooms[player.loc].base;
+  _shadowList.length = 0;
   for (const ch of allChars) {
     const r = ch.root; if (!r.parent) { allChars.delete(ch); continue; }
-    if (ch.player) { for (const k of ch.cullKids) k.visible = true; ch.culled = false; continue; }
+    if (ch.player) { for (const k of ch.cullKids) k.visible = true; ch.culled = false; ch.camD = 0; if (ch.lodMesh) setCharFar(ch, false); continue; }
     r.getWorldPosition(_cs.center); _cs.center.y += .9; _cs.radius = 1.4;
-    const show = _cs.center.distanceToSquared(cam) < far2 && _frus.intersectsSphere(_cs);
+    const d2 = _cs.center.distanceToSquared(cam); ch.camD = Math.sqrt(d2);
+    const sameArea = inRoom ? Math.abs(_cs.center.x - rb.x) < 58 && Math.abs(_cs.center.z - rb.z) < 58 : _cs.center.z < 1900;
+    const show = sameArea && d2 < far2 && _frus.intersectsSphere(_cs);
+    if (show && ch.lodMesh) setCharFar(ch, ch.camD > (ch.far ? LOD_FAR - 2 : LOD_FAR + 2) && (!ch.look || ch.look === '|normal'));
+    if (show) _shadowList.push(ch); else setCharShadow(ch, false);
     if (show === !ch.culled) continue; ch.culled = !show; for (const k of ch.cullKids) k.visible = show;
   }
+  if (renderer.shadowMap.enabled) { _shadowList.sort((a, b) => a.camD - b.camD); _shadowList.forEach((ch, k) => setCharShadow(ch, k < SHADOW_N && !ch.far)); }
 }
 
 // static batching: thousands of small city meshes -> a few hundred merged meshes (one per material and 64 m tile)
@@ -5232,7 +5264,7 @@ function benchStart() {
   perf.level = 0; applyPerfLevel(false); renderer.info.autoReset = false;
   const el = document.createElement('div'); el.id = 'benchBox'; el.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:99;background:rgba(10,8,20,.88);color:#fff;font:600 14px system-ui;padding:10px 16px;border-radius:12px;border:2px solid #19e3c6;max-width:94vw;text-align:center;white-space:pre-wrap';
   el.textContent = '⏱ Benchmark läuft … bitte nichts drücken'; document.body.appendChild(el); bench.el = el;
-  bench.on = true; bench.t = -bench.warm;
+  bench.on = true; bench.t = -bench.warm; window.__benchT = () => bench.t; window.__benchN = () => bench.rows.length;
 }
 function benchBegin() { renderer.info.reset(); bench.mixers.clear(); }
 // route: 0-10 s flight over the city, 10-20 s drive through traffic, 20-30 s inside the cinema
