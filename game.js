@@ -3352,6 +3352,7 @@ function inCar(p) { return allCars().some(c => c.pos.distanceTo(p) < 2.2); }
 let MY_UID = ''; try { MY_UID = localStorage.getItem('inc-uid') || ''; if (!MY_UID) { MY_UID = Math.random().toString(36).slice(2, 12); localStorage.setItem('inc-uid', MY_UID); } } catch (e) { MY_UID = Math.random().toString(36).slice(2, 12); }
 let savedVip = []; try { savedVip = JSON.parse(localStorage.getItem('inc-vip') || '[]').filter(x => typeof x === 'string'); } catch (e) { }
 const vipKeyOf = r => r?.pres?.s?.u ? 'u:' + String(r.pres.s.u).slice(0, 16) : (r.by || r.peer);
+const MAX_PLAYERS = +window.MAX_PLAYERS_TEST || 24;
 const net = { room: null, user: null, admin: false, myId: null, myPeer: null, remotes: new Map(), names: {}, state: { frozen: false, jail: [], kick: [], event: null, es: 1, skin: null, vip: [] }, jailed: false, kicked: false, sendT: 0, online: 1 };
 const frozenMe = () => net.state.frozen && !net.admin;
 let ownSkin = 'normal'; try { const v = localStorage.getItem('inc-skin'); if (SKINS[v]) ownSkin = v; } catch (e) { }
@@ -3462,7 +3463,7 @@ async function ownerLogin(pin) {
 }
 function nickName() { let n = ''; try { n = localStorage.getItem('inc-nick') || ''; } catch (e) { } const inp = $('nick'); if (inp && inp.value.trim()) n = inp.value.trim().slice(0, 20); try { localStorage.setItem('inc-nick', n); } catch (e) { } return n || 'Spieler'; }
 function peerRoom(peer, isHost, hostId) {
-  const L = { chatT: {}, fxT: {}, admins: new Set(), granted: new Set(), authCb: null, isAdmin: false, banned: new Set(), peers: new Map(), on: {}, peerFns: [], connFns: [], ok: false, me: peer.id, conns: new Map(), host: null, mine: {} };
+  const L = { dirty: new Map(), chatT: {}, fxT: {}, admins: new Set(), granted: new Set(), authCb: null, isAdmin: false, banned: new Set(), peers: new Map(), on: {}, peerFns: [], connFns: [], ok: false, me: peer.id, conns: new Map(), host: null, mine: {} };
   const P = (id, pres, me) => ({ peer: id, by: null, isMe: !!me, sameTab: !!me, kind: 'viewer', guest: false, presence: pres || {} });
   const snap = () => [P(L.me, L.mine, true), ...[...L.peers].map(([id, pr]) => P(id, pr))];
   const fire = (joined = [], left = []) => { const ps = snap(); L.peerFns.forEach(f => f({ peers: ps, joined, left, updated: [] })); };
@@ -3472,7 +3473,7 @@ function peerRoom(peer, isHost, hostId) {
   const okObj = o => o && typeof o === 'object' && !Array.isArray(o);
   if (isHost) {
     peer.on('connection', conn => {
-      conn.on('open', () => { L.conns.set(conn.peer, conn); L.peers.set(conn.peer, {}); conn.send({ t: 'hello', peers: [[L.me, L.mine], ...[...L.peers].filter(([id]) => id !== conn.peer)] }); bcast({ t: 'join', id: conn.peer }, conn.peer); fire([P(conn.peer)]); });
+      conn.on('open', () => { if (L.conns.size >= MAX_PLAYERS - 1) { conn.send({ t: 'full', max: MAX_PLAYERS }); setTimeout(() => conn.close(), 600); return; } L.conns.set(conn.peer, conn); L.peers.set(conn.peer, {}); conn.send({ t: 'hello', peers: [[L.me, L.mine], ...[...L.peers].filter(([id]) => id !== conn.peer)] }); bcast({ t: 'join', id: conn.peer }, conn.peer); fire([P(conn.peer)]); });
       conn.on('data', m => { if (okObj(m) && m.t === 'pres' && okObj(m.p) && typeof m.p.nick === 'string' && L.banned.has(m.p.nick)) { conn.send({ t: 'ev', topic: 'admin.state', data: { kick: [conn.peer] }, from: L.me }); setTimeout(() => conn.close(), 800); return; }
         if (okObj(m) && m.t === 'chat' && typeof m.x === 'string') { const now = Date.now(); if (now - (L.chatT[conn.peer] || 0) < 700) return; L.chatT[conn.peer] = now; const pr = L.peers.get(conn.peer) || {}; const msg = { t: 'chatm', id: conn.peer, n: String(pr.nick || 'Spieler').slice(0, 24), x: m.x.slice(0, 200) }; bcast(msg, conn.peer); deliver('chat', msg, conn.peer); return; }
         if (okObj(m) && m.t === 'fx' && okObj(m.d)) { const now = Date.now(); if (now - (L.fxT[conn.peer] || 0) < 300) return; L.fxT[conn.peer] = now; if (m.d.k === 'dance' && !L.admins.has(conn.peer) && !(net.state.vip || []).includes('u:' + String(L.peers.get(conn.peer)?.s?.u || '').slice(0, 16))) return; const pr = L.peers.get(conn.peer) || {}; const d = { ...m.d, n: String(pr.nick || 'Spieler').slice(0, 24) }; if (JSON.stringify(d).length > 600) return; bcast({ t: 'fxm', d }, conn.peer); deliver('fx', d, conn.peer); return; }
@@ -3482,11 +3483,13 @@ function peerRoom(peer, isHost, hostId) {
           if (m.t === 'emit' && typeof m.topic === 'string' && m.topic.startsWith('admin.')) { if (m.topic === 'admin.state' && okObj(m.data)) m.data = { ...m.data, kick: net.state.kick, ownOpen: !!net.state.ownOpen }; // code-admins cannot kick or open the owner island
             bcast({ t: 'ev', topic: m.topic, data: m.data, from: L.me }, conn.peer); deliver(m.topic, m.data, conn.peer); return; }
         }
-        if (okObj(m) && m.t === 'pres' && okObj(m.p) && JSON.stringify(m.p).length < 4096) { L.peers.set(conn.peer, m.p); bcast({ t: 'pres', id: conn.peer, p: m.p }, conn.peer); fire(); } });
+        if (okObj(m) && m.t === 'pres' && okObj(m.p) && JSON.stringify(m.p).length < 4096) { if (!L.conns.has(conn.peer)) return; L.peers.set(conn.peer, m.p); L.dirty.set(conn.peer, m.p); L.dirtyN = (L.dirtyN || 0) + 1; } });
       const gone = () => { if (!L.conns.delete(conn.peer)) return; L.peers.delete(conn.peer); bcast({ t: 'leave', id: conn.peer }); fire([], [P(conn.peer)]); };
       conn.on('close', gone); conn.on('error', gone);
     });
     setTimeout(() => setOk(true));
+    // presence relay in batches (10 per second): one message per player instead of one per update and player
+    setInterval(() => { if (!L.dirty.size) return; const all = [...L.dirty]; L.dirty.clear(); for (const [id, c] of L.conns) if (c.open) { const a = all.filter(([pid]) => pid !== id); if (a.length) c.send({ t: 'presb', a }); } fire(); }, 100);
   } else {
     const conn = peer.connect(hostId, { reliable: true }); L.host = conn;
     conn.on('open', () => { setOk(true); conn.send({ t: 'pres', p: L.mine }); });
@@ -3497,10 +3500,12 @@ function peerRoom(peer, isHost, hostId) {
       if (m.t === 'grant') { L.isAdmin = true; deliver('admin.granted', {}, hostId); return; }
       if (m.t === 'revoke' && m.from !== L.me) { L.isAdmin = false; deliver('admin.revoked', {}, hostId); return; }
       if (m.t === 'authok' || m.t === 'authno') { L.isAdmin = m.t === 'authok'; L.authCb?.(L.isAdmin); L.authCb = null; return; }
-      if (m.t === 'hello' && Array.isArray(m.peers)) { L.peers.clear(); for (const [id, pr] of m.peers) if (typeof id === 'string') L.peers.set(id, okObj(pr) ? pr : {}); fire(m.peers.map(([id]) => P(id))); }
+      if (m.t === 'hello' && Array.isArray(m.peers)) { net.full = false; L.peers.clear(); for (const [id, pr] of m.peers) if (typeof id === 'string') L.peers.set(id, okObj(pr) ? pr : {}); fire(m.peers.map(([id]) => P(id))); }
       else if (m.t === 'join' && typeof m.id === 'string') { L.peers.set(m.id, {}); fire([P(m.id)]); }
       else if (m.t === 'leave') { L.peers.delete(m.id); fire([], [P(m.id)]); }
       else if (m.t === 'pres' && typeof m.id === 'string' && okObj(m.p)) { L.peers.set(m.id, m.p); fire(); }
+      else if (m.t === 'presb' && Array.isArray(m.a)) { for (const e of m.a.slice(0, MAX_PLAYERS)) if (Array.isArray(e) && typeof e[0] === 'string' && okObj(e[1])) L.peers.set(e[0], e[1]); fire(); }
+      else if (m.t === 'full') { net.full = true; net.status = `Server voll (${+m.max || MAX_PLAYERS}/${+m.max || MAX_PLAYERS} Spieler) – du wirst automatisch verbunden, sobald ein Platz frei ist`; updateNetUI(); toast('🚦 Der Server ist gerade voll. Du spielst solange allein und wirst automatisch verbunden.', '#ffb347'); }
       else if (m.t === 'ev' && typeof m.topic === 'string' && m.from === hostId) deliver(m.topic, m.data, m.from); // only the Chef sends events
     });
     conn.on('close', () => { net.lostMsg = 'Der Chef hat das Spiel verlassen'; L.peers.clear(); fire(); setOk(false); });
@@ -3610,7 +3615,7 @@ function updateNet(dt) {
     r.ch.root.rotation.y += angDiff(r.ch.root.rotation.y, +s2.yaw || 0) * k;
     const wantSuit = !!SKINS[s2.sk]?.suit;
     if (((s2.gd === 'f' || s2.gd === 'm') && r.gd !== s2.gd) || wantSuit !== !!r.ch.suit) { if (s2.gd === 'f' || s2.gd === 'm') r.gd = s2.gd; const vis = r.ch.root.visible, pos = r.ch.root.position.clone(); scene.remove(r.ch.root); r.ch = makeCharacter(null, hashRng(r.seed || r.peer), r.gd, wantSuit); r.ch.root.position.copy(pos); r.ch.root.visible = vis; if (r.tag) r.ch.root.add(r.tag); }
-    r.ch.setLook(SKINS[s2.sk] ? s2.sk : 'normal', !!s2.ice); r.ch.setScarf(!!s2.sc); setAccOn(r.ch, typeof s2.ac === 'string' ? s2.ac.slice(0, 4) : ''); r.ch.play(['idle', 'walk', 'jump', 'dance', 'swim'].includes(s2.a) ? s2.a : 'idle', clamp(+s2.ts || 1, -3, 3)); { const po = Array.isArray(s2.po) ? s2.po : []; r.ch.setPose?.(POSES[po[0]] ? po[0] : null, ACTS[po[1]] ? po[1] : null, HOLD_ITEMS.includes(po[2]) ? po[2] : null); } if (!s2.ice) r.ch.mixer.update(dt); puffCheck(r.ch);
+    r.ch.setLook(SKINS[s2.sk] ? s2.sk : 'normal', !!s2.ice); r.ch.setScarf(!!s2.sc); setAccOn(r.ch, typeof s2.ac === 'string' ? s2.ac.slice(0, 4) : ''); r.ch.play(['idle', 'walk', 'jump', 'dance', 'swim'].includes(s2.a) ? s2.a : 'idle', clamp(+s2.ts || 1, -3, 3)); { const po = Array.isArray(s2.po) ? s2.po : []; r.ch.setPose?.(POSES[po[0]] ? po[0] : null, ACTS[po[1]] ? po[1] : null, HOLD_ITEMS.includes(po[2]) ? po[2] : null); } if (!s2.ice && !r.ch.culled) r.ch.mixer.update(dt); puffCheck(r.ch);
     if (Array.isArray(s2.c)) {
       const [cx, cy, cz, ch2, st] = s2.c.map(Number); ensureRemoteCar(r, typeof s2.col === 'string' && /^#[0-9a-f]{6}$/i.test(s2.col) ? s2.col : '#888', !!s2.pk, s2.cm, s2.tu);
       if ([cx, cz, ch2].every(Number.isFinite)) {
@@ -3622,7 +3627,7 @@ function updateNet(dt) {
     } else r.car.g.visible = false;
   }
   // my own state, about 12 times a second
-  net.sendT += dt; if (!net.room || net.kicked || net.sendT < .08) return; net.sendT = 0;
+  net.sendT += dt; if (!net.room || net.kicked || net.sendT < (net.online > 12 ? .16 : net.online > 6 ? .11 : .08)) return; net.sendT = 0;
   const pc = cars[playerCarIdx], me = player; const r2 = v => Math.round(v * 100) / 100;
   const pos = me.mode === 'car' ? pc.pos : me.pos;
   net.room.presence({ s: { p: [r2(pos.x), r2(me.mode === 'car' ? pc.y : me.y), r2(pos.z)], yaw: r2(me.mode === 'car' ? pc.heading : me.yaw), m: me.mode, l: me.loc, a: me.ch.anim, ts: r2(me.ch.ts || 1), c: [r2(pc.pos.x), r2(pc.y), r2(pc.pos.z), r2(pc.heading), r2(pc.steer)], col: pc.color, pk: !!pc.pickup, cm: pc.kind, tu: tuneStr(pc), ac: accStr(), sk: mySkin(), ice: frozenMe(), gd: myGender, sc: myScarf && hasScarf() ? 1 : 0, u: MY_UID, po: me.mode === 'foot' && (me.seat || me.consume) ? [me.seat ? me.seat.pose : '', me.consume ? me.consume.act : '', me.consume ? me.consume.item : ''] : 0 }, nick: net.peerMode ? net.nick : undefined }).then(() => { net.sent = (net.sent || 0) + 1; if (net.presErr) { net.presErr = ''; updateNetUI(); } }).catch(e => { if (net.presErr !== e.code) { net.presErr = e.code || 'Fehler'; updateNetUI(); } });
@@ -3830,7 +3835,7 @@ function renderDbg() {
 $('online').onclick = () => { dbgOpen = !dbgOpen; $('dbg').style.display = dbgOpen ? 'block' : 'none'; if (dbgOpen) renderDbg(); };
 setInterval(() => { if (dbgOpen) renderDbg(); }, 1000);
 function updateNetUI() {
-  $('online').textContent = (net.room && net.connected ? `Mehrspieler: ${net.online} online` + (net.allPeers > net.online ? ` (${net.allPeers} verbunden)` : '') : net.status || 'Einzelspieler') + (net.presErr ? ' · Sendefehler: ' + net.presErr : '') + (net.meName ? ` · Du: ${net.meName}` : '') + (net.admin ? (net.coAdmin ? ' · Admin' : ' · Chef') : isVip() ? ' · VIP' : ''); updateThrowHud();
+  $('online').textContent = (net.full ? net.status : net.room && net.connected ? `Mehrspieler: ${net.online}/${MAX_PLAYERS} online` + (net.allPeers > net.online ? ` (${net.allPeers} verbunden)` : '') : net.status || 'Einzelspieler') + (net.presErr ? ' · Sendefehler: ' + net.presErr : '') + (net.meName ? ` · Du: ${net.meName}` : '') + (net.admin ? (net.coAdmin ? ' · Admin' : ' · Chef') : isVip() ? ' · VIP' : ''); updateThrowHud();
   $('adminBtn').textContent = net.admin && !net.coAdmin ? 'Chef-Panel (P)' : 'Admin-Panel (P)'; $('adminBtn').style.display = started && !net.kicked ? 'block' : 'none';
   $('frozen').style.display = frozenMe() ? 'block' : 'none';
 }
